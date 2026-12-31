@@ -25,6 +25,11 @@
  *   --varianti=modelis:līmenis,...   (nokl. 3.7:high, 3.8:high, 3.8:low)
  *   --reveal                  atskaitē uzreiz atklāj, kura atbilde kuram variantam
  *   --out=fails.html
+ *
+ * CLAUDE (2026-12-31): variants «claude-…:low|medium|high» iet uz Anthropic Messages API ar to pašu promptu un
+ * web_search rīku. Atslēga: vide ANTHROPIC_API_KEY vai fails ~/.config/saraksts/anthropic_key (ārpus docroot un pakotnes).
+ * Bez Composer SDK — tāpat kā viss paneļa ceļš (curl + SSE), jo serverī citu bibliotēku nav.
+ *   php registrs/bin/panel_ab.php --varianti=gemini-4-hydrogen:low,claude-sonnet-5-6:low,claude-haiku-5-5:low
  */
 declare(strict_types=1);
 
@@ -122,12 +127,17 @@ const AB_PRICES = [
     'gemini-4-hydrogen'     => [1.50, 7.50, 0.075],
     'gemini-4-argon'        => [2.00, 10.00, 0.10],
     'gemini-4-carbon'       => [2.00, 10.00, 0.10],
+    // Anthropic (platform.claude.com/docs → Pricing, 2026-12-31). Haiku virs 100 tūkst. ievades tokenu — 5× (sk. ab_call_claude).
+    'claude-haiku-5-5'      => [0.10, 0.50, 0.01],
+    'claude-sonnet-5-6'     => [2.00, 10.00, 0.10],
+    'claude-opus-5-6'       => [4.00, 20.00, 0.20],
 ];
 const AB_PRICE_DEFAULT = [0.75, 3.75, 0.075];
 // Google meklēšana: $14 par 1000 VAICĀJUMIEM — maksā par katru vaicājumu, ko modelis izdara
 // (cenrāža zemsvītra; septembra rēķins 3.8 periodā 09-04…30: 1 197 vaicājumi 494 izsaukumos
 // = 2,4). Agrāk te skaitīja vienu maksu uz pieprasījumu, un meklēšana bija ~2,4× par mazu.
 const AB_GROUNDING_USD_1K = 14.0;
+const AB_CLAUDE_SEARCH_USD_1K = 10.0;   // Claude web_search: par katru izdevušos meklējumu
 const AB_USD_TO_EUR = 0.95;         // tāpat kā KONKURSI_USD_TO_EUR
 
 // Cenu maiņas datumi: no šīs dienas (UTC) cenas reizina ar 2.
@@ -135,6 +145,10 @@ const AB_PRICE_DOUBLES_FROM = [
     'gemini-3.8-flash' => '2027-01-01', 'gemini-3.7-flash' => '2027-01-01', 'gemini-3.6-flash' => '2027-01-01',
     'gemini-4-argon'   => '2026-12-01', 'gemini-4-carbon'  => '2026-12-01',
 ];
+
+function ab_ir_claude(string $model): bool { return str_starts_with($model, 'claude-'); }
+
+require_once dirname(__DIR__) . '/mi/claude_stream.php';
 
 /** Cena pēc modeļa UN datuma (nokl. — šodien), lai vēlāka palaišana neskaitītu vecās cenas. */
 function ab_price(string $model, ?string $date = null): array
@@ -282,8 +296,27 @@ function ab_chat_history(string $diag): string
 // ─────────────────────────────────────────────────────────────────────────────
 // IZSAUKUMS: tā pati SSE straume, tas pats payload, kas ražošanā
 // ─────────────────────────────────────────────────────────────────────────────
+/**
+ * Claude Messages API — tas pats atbildes masīvs kā ab_call(). Domāšanu regulē output_config.effort (izslēgt nevar).
+ * Meklēšana tieša (allowed_callers=direct): bez starpposma koda izpildes, kas panelim pieliktu sekundes.
+ */
+function ab_call_claude(string $model, string $effort, string $prompt): array
+{
+    $r = reg_claude_stream($prompt, static function (): void {}, ['modelis' => $model, 'effort' => $effort, 'pirmais_s' => 240]);
+    [$pin, $pout, $pcache] = ab_price($model); $usd = 0.0;
+    foreach ($r['prasijumi'] as $u) {
+        $i1 = (int)($u['input_tokens'] ?? 0); $cr = (int)($u['cache_read_input_tokens'] ?? 0); $cw = (int)($u['cache_creation_input_tokens'] ?? 0);
+        $k = $model === 'claude-haiku-5-5' && $i1 + $cr + $cw > 100000 ? 5 : 1;
+        $usd += $k * (($i1 + 1.25 * $cw) * $pin + $cr * $pcache + (int)($u['output_tokens'] ?? 0) * $pout) / 1e6;
+    }
+    $nq = $r['meklejumi'];
+    return ['finish' => $r['finish'] === 'max_tokens' ? 'MAX_TOKENS' : $r['finish'], 'usd' => $usd + $nq * AB_CLAUDE_SEARCH_USD_1K / 1000,
+        'grounded' => $nq > 0, 'nq' => $nq, 'in_max' => $r['in'], 'cached_max' => $r['cached']] + $r;
+}
+
 function ab_call(string $key, string $model, string $thinking, string $prompt): array
 {
+    if (ab_ir_claude($model)) return ab_call_claude($model, $thinking, $prompt);
     $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model
          . ':streamGenerateContent?alt=sse&key=' . $key;
     $payload = [
@@ -411,6 +444,7 @@ foreach ($argv as $a) {
     $j = json_decode((string)@file_get_contents($m[1]), true);
     if (!is_array($j) || empty($j['rows'])) { fwrite(STDERR, "✗ Nederīgs JSON: {$m[1]}\n"); exit(1); }
     ab_report($j['variants'], $j['tasks'], $j['rows'], (int)($j['seed'] ?? 1), $reveal, $out);
+    ab_report($j['variants'], $j['tasks'], $j['rows'], (int)($j['seed'] ?? 1), false, preg_replace('/\.html$/', '', $out) . '_akli.html', true);
     echo "Atskaite pārbūvēta no {$m[1]}: $out\n";
     exit(0);
 }
@@ -445,7 +479,7 @@ foreach ($companies as $c) {
             // Čata pogām prompts vēl NAV gatavs: tajā trūkst jautājuma un sarunas
             // vēstures, un tos var iegūt tikai ar API izsaukumu (sēklu), tāpēc
             // sausajā palaišanā tos neģenerē. Aplēsei pietiek ar pusfabrikātu.
-            'prompt'  => apply_placeholders($tpl, $json, $built['rawData'], $risk, $vid),
+            'prompt'  => apply_placeholders($tpl, $json, $built['rawData'], $risk, $vid) . reg_ai_forma($chat),
             'rawData' => $built['rawData'],
             'chat'    => $chat,
             'diag_prompt' => $chat
@@ -467,16 +501,22 @@ const AB_EST_QUERIES = 2.4;
 const AB_EST_THINK = [
     'gemini-3.8-flash'  => ['low' => 0,    'medium' => 4561, 'high' => 9294],
     'gemini-4-hydrogen' => ['low' => 2604, 'medium' => 6247, 'high' => 10000],
+    // Claude vēl nav mērīts: piesardzīgi kā Hydrogen·low.
+    'claude-haiku-5-5'  => ['low' => 2600, 'medium' => 5000, 'high' => 10000],
+    'claude-sonnet-5-6' => ['low' => 2600, 'medium' => 5000, 'high' => 10000],
+    'claude-opus-5-6'   => ['low' => 2600, 'medium' => 5000, 'high' => 10000],
 ];
 const AB_EST_THINK_DEFAULT = ['low' => 1500, 'medium' => 4500, 'high' => 9000];
-$estUsd = 0.0;
+$estUsd = 0.0; $estMekl = 0.0; $estVar = [];
 foreach ($tasks as $t) {
     $inTok = (int)(strlen($t['prompt']) / AB_EST_BYTES_PER_TOKEN);
     foreach ($variants as $v) {
         [$pin, $pout] = ab_price($v['model']);
         $think = (AB_EST_THINK[$v['model']] ?? AB_EST_THINK_DEFAULT)[$v['thinking']] ?? 4500;
-        $estUsd += $inTok / 1e6 * $pin + (AB_EST_OUTPUT + $think) / 1e6 * $pout
-                 + AB_EST_QUERIES * AB_GROUNDING_USD_1K / 1000;
+        // Claude maksā arī par meklēšanas rezultātu tekstu ievadē (pieņēmums: 8 tūkst. tokenu uz meklējumu).
+        $c = ab_ir_claude($v['model']); $q = AB_EST_QUERIES * ($c ? AB_CLAUDE_SEARCH_USD_1K : AB_GROUNDING_USD_1K) / 1000;
+        $u = ($inTok + ($c ? AB_EST_QUERIES * 8000 : 0)) / 1e6 * $pin + (AB_EST_OUTPUT + $think) / 1e6 * $pout + $q;
+        $estUsd += $u; $estMekl += $q; $estVar[$v['model'] . ':' . $v['thinking']] = ($estVar[$v['model'] . ':' . $v['thinking']] ?? 0) + $u;
     }
 }
 $calls = count($tasks) * count($variants);
@@ -492,8 +532,9 @@ if ($seedCalls) {
 }
 printf("\nIzsaukumi: %d (%d uzdevumi × %d varianti)%s\n", $calls, count($tasks), count($variants),
     $seedCalls ? " + $seedCalls sēklas" : '');
-printf("Aplēse:    ~USD %.2f (~EUR %.2f) — no tā meklēšana ~USD %.2f ($14/1000 vaicājumu, ~%.1f uz izsaukumu)\n",
-    $estUsd, $estUsd * AB_USD_TO_EUR, $calls * AB_EST_QUERIES * AB_GROUNDING_USD_1K / 1000, AB_EST_QUERIES);
+printf("Aplēse:    ~USD %.2f (~EUR %.2f) — no tā meklēšana ~USD %.2f (~%.1f vaicājumi uz izsaukumu)\n",
+    $estUsd, $estUsd * AB_USD_TO_EUR, $estMekl, AB_EST_QUERIES);
+foreach ($estVar as $k => $u) printf("           %-28s ~USD %.2f\n", $k, $u);
 
 // Neaizpildīts vietturis nozīmētu, ka A/B mēra citu promptu, nekā lietotājs redz.
 $left = [];
@@ -523,10 +564,15 @@ if (in_array('--dump', $argv, true)) {
     exit(0);
 }
 
+$vajagClaude = (bool)array_filter($variants, fn($v) => ab_ir_claude($v['model']));
+if ($vajagClaude) echo 'Claude atslēga: ' . (reg_claude_atslega() !== '' ? "ir ✓\n" : "NAV (~/.config/saraksts/anthropic_key)\n");
+
 if (!$apply) {
     echo "\nSausā palaišana — neviens API izsaukums nav veikts. Palaid ar --apply.\n";
     exit(0);
 }
+
+if ($vajagClaude && reg_claude_atslega() === '') { fwrite(STDERR, "✗ Nav Claude API atslēgas\n"); exit(1); }
 
 // ── Sarunas sēkla (tikai čata pogām) ─────────────────────────────────────────
 if ($seedCalls) {
@@ -587,8 +633,9 @@ function ab_md(string $t): string
 }
 
 function ab_report(array $variants, array $tasks, array $rows, int $seed,
-                   bool $reveal, string $out): void
+                   bool $reveal, string $out, bool $akli = false): void
 {
+    // $akli: bez kopsavilkuma, laikiem, cenām un atslēgas — tie atklāj, kurš modelis ir kurš.
     $calls = count($tasks) * count($variants);
     $agg = [];
     foreach ($variants as $vi => $v) {
@@ -662,6 +709,7 @@ function ab_report(array $variants, array $tasks, array $rows, int $seed,
          . count($variants) . ' varianti = ' . $calls . ' izsaukumi · sēkla ' . $seed
          . ' · īstie paneļa prompti no <code>master_top.php</code>, īsti uzņēmumi no <code>ur_data.db</code>, googleSearch ieslēgts kā ražošanā</div>';
 
+    $sakums = count($H);
     $H[] = '<h2>Kopsavilkums</h2><table><tr><th>Variants</th><th>Sekmīgi</th><th>Vidēji s</th>'
          . '<th>Līdz 1. tekstam s</th><th>Ievade</th><th>Izvade</th><th>Domāšana</th>'
          . '<th>USD/izsaukums</th><th>Grounding</th><th>Aprauts</th></tr>';
@@ -701,8 +749,9 @@ function ab_report(array $variants, array $tasks, array $rows, int $seed,
          . 'kas datos burtiski neparādās; salīdzināms tikai starp variantiem uz tā paša uzdevuma. '
          . 'Kvalitāti spriež cilvēks zemāk, akli.</div>';
 
+    if ($akli) $H = array_slice($H, 0, $sakums);
     $H[] = '<h2>Atbildes blakus (akli)</h2>';
-    $H[] = '<div class="sub">Katrā uzdevumā varianti sajaukti — kurš ir kurš, atklāts tabulā pašās beigās'
+    $H[] = '<div class="sub">Katrā uzdevumā varianti sajaukti — kurš ir kurš, ' . ($akli ? 'zina tikai pilnā atskaite' : 'atklāts tabulā pašās beigās')
          . ($reveal ? ' (un šoreiz arī virs katras atbildes, jo palaists ar --reveal)' : '') . '.</div>';
     foreach ($tasks as $ti => $t) {
         $H[] = '<div class="task"><b>' . htmlspecialchars($t['company']) . '</b> (' . $t['reg'] . ') · '
@@ -721,7 +770,8 @@ function ab_report(array $variants, array $tasks, array $rows, int $seed,
                     . htmlspecialchars(substr((string)($r['err'] ?? ''), 0, 200)) . '</div>';
             } else {
                 $H[] = '<div class="body">' . ab_md($r['text']) . '</div>';
-                $H[] = '<div class="meta">' . number_format($r['sec'], 1, ',', ' ') . ' s · līdz 1. tekstam '
+                if (!empty($r['avoti']) && !$akli) $H[] = '<div class="meta">Avoti: ' . htmlspecialchars(implode(' · ', array_slice(array_keys($r['avoti']), 0, 8))) . '</div>';
+                if (!$akli) $H[] = '<div class="meta">' . number_format($r['sec'], 1, ',', ' ') . ' s · līdz 1. tekstam '
                     . ($r['ttfb'] === null ? '—' : number_format($r['ttfb'], 1, ',', ' ') . ' s')
                     . ' · domāšana ' . number_format($r['think'], 0, ',', ' ')
                     . ' · izvade ' . number_format($r['out'], 0, ',', ' ')
@@ -734,7 +784,10 @@ function ab_report(array $variants, array $tasks, array $rows, int $seed,
         $H[] = '</div>';
     }
 
-    $H[] = '<h2>Atslēga (kurš ir kurš)</h2><table><tr><th>Uzdevums</th><th>A</th><th>B</th><th>C</th></tr>';
+    if ($akli) { file_put_contents($out, implode("\n", $H) . '</html>'); return; }
+    $H[] = '<h2>Atslēga (kurš ir kurš)</h2><table><tr><th>Uzdevums</th>';
+    foreach (array_keys($variants) as $x) $H[] = '<th>' . chr(65 + $x) . '</th>';
+    $H[] = '</tr>';
     foreach ($tasks as $ti => $t) {
         $H[] = '<tr><td>' . htmlspecialchars($t['company']) . ' · ' . htmlspecialchars($t['btn_name']) . '</td>';
         foreach ($order[$ti] as $vi) {
@@ -750,6 +803,7 @@ function ab_report(array $variants, array $tasks, array $rows, int $seed,
 
 
 ab_report($variants, $tasks, $rows, $seed, $reveal, $out);
+ab_report($variants, $tasks, $rows, $seed, false, preg_replace('/\.html$/', '', $out) . '_akli.html', true);
 
 // Jēldatus saglabājam blakus: viena palaišana maksā ~EUR 1,5, un atskaites
 // pārbūvei (cita kārtība, --reveal, jauni rādītāji) nedrīkst vajadzēt maksāt vēlreiz.

@@ -486,7 +486,7 @@ $pageDesc  = 'Viss Saraksts.lv pirmkods vienā failā, MIT licencē. Brīvi liet
             </p>
             <ul>
                 <li><code>admin_token.php</code> — administratora paneļu atslēga. <strong>Obligāti nomaini.</strong></li>
-                <li><code>registrs/mi/key.php</code> — sava Gemini API atslēga, ja gribi MI funkcijas.</li>
+                <li><code>registrs/mi/key.php</code> — sava Gemini API atslēga, ja gribi MI funkcijas; Claude atslēgu (nav obligāta) liek ārpus tīmekļa mapes — sk. <code>registrs/mi/claude_stream.php</code>.</li>
                 <li><code>iespeja.php</code> un mapes <code>iespeja/</code> skripti — savas MySQL pieejas
                     telpiskajai datubāzei. Šī sadaļa <strong>prasa atsevišķu soli</strong>: tās datus
                     neveido kopējā būve, bet atsevišķs datu konveijers — skat. <code>iespeja/README.md</code>.</li>

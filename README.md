@@ -289,6 +289,10 @@ no Python — pārģenerē ar `tools/gen_config_php.py` / `gen_descriptions_php.
   vecākas par `regen_min_days` (mi/switch.php, nokl. 30) vai nepabeigtas (Gemini
   finishReason ≠ STOP); svaigai atbildei tās vietā ir piezīme, un serveris (ask_ai) to pašu
   noteikumu piemēro arī tiešiem pieprasījumiem — tie paši dati dotu praktiski to pašu tekstu.
+- MI paneļa modelis: Claude Sonnet 5.6 (`registrs/mi/claude_stream.php`), rezervē Gemini. Uz Gemini pāriet, ja nav
+  Claude atslēgas, beigušies kredīti, limits, pārslodze vai 75 s nav neviena vārda; pēc tādas kļūmes Claude kādu laiku
+  neaiztiek (`ai_cache/claude_pauze.json`, redzams /mi.php). Atslēga: vide `ANTHROPIC_API_KEY` vai fails
+  `.saraksts_atslegas/anthropic_key` mapē VIRS docroot (tiesības 600) — docroot to nekad neliek.
 - MI tokenu ekonomija (2026-09-10): ask_ai pārbauda diska kešu PIRMS žurnāla, limitiem un
   Gemini; pārtraukta straume (lasītājs aizgāja) tiek pabeigta un iekešota, nevis izmesta;
   limits pa IP arī stundā (`ip_max_per_hour`, nokl. 8) blakus minūtes limitam; pārlūkā visas

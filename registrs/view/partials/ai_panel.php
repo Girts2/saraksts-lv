@@ -16,6 +16,13 @@ $dynamic_captcha_limit = max(2, floor($sec_cfg['global_max_limit'] / 6)); // Nok
 $regen_min_days = max(0, (int)$sec_cfg['regen_min_days']); // "Pārģenerēt" tikai atbildēm, vecākām par šo (dienās)
 $regen_min_days = min($regen_min_days, defined('REG_AI_KESA_DIENAS') ? REG_AI_KESA_DIENAS : 2); // atbilde dzīvo 2 dienas
 
+// Markdown saites servera pusē renderētajā atbildē (avotu rinda). $s jau ir htmlspecialchars; tikai http(s).
+if (!function_exists('reg_ai_saites_html')) {
+    function reg_ai_saites_html(string $s): string {
+        return (string)preg_replace('/\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s()<>]+)\)/u', '<a href="$2" target="_blank" rel="nofollow noopener">$1</a>', $s);
+    }
+}
+
 // CAPTCHA jautājumu ģenerēšana servera pusē un šifrēšana, lai paslēptu gudrajiem lietotājiem
 $captcha_q_list = [
     ['t'=>'chip', 'q'=>"Kurš no šiem ir Latvijas koks?", 'opts'=>['Kaķis', 'Dators', 'Ozols', 'Mākonis', 'Auto'], 'a'=>'Ozols'],
@@ -51,7 +58,7 @@ if ($ai_lc_m !== false && (time() - $ai_lc_m) < 60) {
     $log_data = json_decode(@file_get_contents($ai_log_file), true) ?: [];
     $curr_t = time();
     foreach ($log_data as $lg) {
-        // Keša trāpījumi un pēc IP atteiktie Gemini neizsauc — slodzē neskaita (kā master_top.php limitos).
+        // Keša trāpījumi un pēc IP atteiktie MI neizsauc — slodzē neskaita (kā master_top.php limitos).
         $st = (string)($lg['status'] ?? 'ok');
         if ($st === 'cached' || $st === 'blocked_ip') continue;
         if (($curr_t - (int)($lg['time'] ?? 0)) <= 600) { $global_ai_load++; }
@@ -135,8 +142,8 @@ if (!function_exists('reg_ai_atbalsta_logs_ieslegts')) {
 // vietnes izmaksas). Lūgums, ne prasījums: viena poga, summas tikai logā. Saite, ne poga:
 // bez JS ved uz atbalsta lapu, ar atbalsta_logs.js atver uznirstošo logu — atbilžu
 // izkārtojums nemainās. JS to pašu HTML ņem no window.aiAtbalstaRinda (zemāk), tāpēc
-// teksts ir tikai šeit. «Ap 5 centiem» = jaunas atbildes cena pēc Cloud Billing
-// (atkārtotās nāk no keša). Atjaunot, ja mainās modelis, meklēšanas cena vai apjoms.
+// teksts ir tikai šeit. Atbildes cenu («ap 5 centiem») izņēma 2026-12-31: tā bija Gemini cena; tagad atbild
+// divi modeļi ar dažādām cenām — viena patiesa skaitļa vairs nav.
 // Mēneša skaitlis («ap 50 € mēnesī») izņemts 2026-10-28 — tas runāja par vietnes
 // izmaksu segšanu, ne par samaksu par šo atbildi.
 if (!function_exists('reg_ai_atbalsts_rinda')) {
@@ -148,8 +155,8 @@ if (!function_exists('reg_ai_atbalsts_rinda')) {
         // Ģirta 10-20 teksts bija: «Katra jauna MI atbilde izmaksā ap 5 centiem, vietnes kopējās
         // MI izmaksas ir ap 50 € mēnesī. Ja šī atbilde Tev palīdzēja, atbalsti, lai nākamais
         // jautātājs saņem tikpat noderīgu atbildi.»
-        return '<div class="ai-atb" data-nosnippet><span class="ai-atb-t">Katra jauna MI atbilde izmaksā ap 5&nbsp;centiem.'
-             . ' Ja šī atbilde Tev palīdzēja, vari par to brīvprātīgi samaksāt.</span>'
+        return '<div class="ai-atb" data-nosnippet><span class="ai-atb-t">'
+             . 'Ja šī atbilde Tev palīdzēja, vari par to brīvprātīgi samaksāt.</span>'
              . '<a class="ai-atb-poga" href="/ziedot.php#atbalsts" data-atb="mi-atbilde" data-atb-logs=""'
              // Bez loga — jaunā cilnē: citādi pāreja uz atbalsta lapu izdzēš sarunu (vēsture
              // ir tikai atmiņā) un pārtrauc ģenerēšanu, kas iet tajā brīdī. rel="opener", ne
@@ -185,7 +192,7 @@ if (!function_exists('reg_ai_kajene_inner')) {
                     <strong><?= h($page_data['companyTitleForHtml'] ?? '') ?></strong><br>
                     <?= h($page_data['nace_code'] ?? '') ?> <?= h($page_data['nace_description'] ?? '') ?>
                     <div style="margin-top: 8px; padding: 4px 6px; background: #dce3ea; color: #34495e; font-size: 10px; border-radius: 4px; display: inline-block; font-weight: 600;">
-                        🤖 MI Modelis: gemini-4-hydrogen (atbildēm kopš 18.11.2026)
+                        🤖 MI modelis: Claude Sonnet 5.6 (rezervē — Gemini 4 Hydrogen)
                     </div>
                 </div>
 
@@ -250,7 +257,7 @@ if (!function_exists('reg_ai_kajene_inner')) {
                             $html_text = preg_replace('/\*\*(.*?)\*\*/s', '<strong>$1</strong>', $raw_text);
                             $html_text = preg_replace('/### (.*?)\n/s', '<h3>$1</h3>', $html_text);
                             $html_text = preg_replace('/## (.*?)\n/s', '<h2>$1</h2>', $html_text);
-                            $html_text = nl2br($html_text);
+                            $html_text = nl2br(reg_ai_saites_html($html_text));
                             $parts = explode('---', $key);
                             ?>
                             <div id="ai-response">
@@ -276,7 +283,7 @@ if (!function_exists('reg_ai_kajene_inner')) {
                         $first_rendered_key = $key;
                         $raw_text = htmlspecialchars($val['text']);
                         $html_text = preg_replace('/\*\*(.*?)\*\*/s', '<strong>$1</strong>', $raw_text);
-                        $html_text = nl2br($html_text);
+                        $html_text = nl2br(reg_ai_saites_html($html_text));
                         $parts = explode('---', $key);
                         ?>
                         <div id="ai-response">
@@ -559,7 +566,8 @@ button.ai-user-q-submit:hover:not(:disabled) { background: #2980b9; border-color
 @keyframes spin { 100% { transform: rotate(360deg); } }
 @media (max-width: 768px) {
     .ai-container { flex-direction: column; }
-    .ai-controls { width: 100%; flex: none; }
+    .ai-controls { width: 100%; flex: none; box-sizing: border-box; } /* bez tā atkāpes izspieda lapu 4 px pāri malai */
+    #ai-response th, #ai-response td, .ai-markdown-content th, .ai-markdown-content td { padding: 5px 6px; font-size: 13px; }
     #ai-menu-toggle { display: block; }
     #ai-controls-body.collapsed { display: none; }
 }
@@ -1160,7 +1168,8 @@ foreach ($prompts as $uq_cid => $uq_cat) {
     // Servera slodzes aizturi (5/15 s) pieskaita klāt — tā nāk 'prompt' notikumā ('delay').
     // 2026-11-18: gemini-4-hydrogen·low — pirmais teksts 10–24 s (11/12), mediāna 17 s,
     // viens 38 s (panel_ab.php, 4 uzņ. × 3 pogas) → 25 s.
-    const AI_GAIDISANA_S = 25;
+    // 2026-12-31: claude-sonnet-5-6·low ar īsāku atbildi — pirmais teksts 21–37 s (6 atbildes), visa 25–42 s → 30 s.
+    const AI_GAIDISANA_S = 30;
 
     function setAIButtonsLocked(locked, noteText) {
         document.querySelectorAll('.ai-btn').forEach(b => { b.disabled = locked; });
@@ -1622,8 +1631,8 @@ foreach ($prompts as $uq_cid => $uq_cat) {
         const L = [];
         L.push('ČATA SARUNA — ' + aiChatCompany + ' (reģ. nr. ' + aiChatRegNr + ')');
         L.push('Lejupielādēts: ' + new Date().toLocaleString('lv-LV'));
-        // Kešotā sākuma analīze var būt no agrāka modeļa (kešs nav atkarīgs no modeļa).
-        L.push('Modelis: gemini-4-hydrogen (atbildēm kopš 18.11.2026; agrākās — gemini-3.8-flash) · saraksts.lv "Padziļinātā izpēte"');
+        // Kurš no abiem atbildēja konkrētajā reizē, ir servera žurnālā (mi.tokeni) un kešā, ne pārlūkā.
+        L.push('Modelis: Claude Sonnet 5.6 (rezervē — Gemini 4 Hydrogen) · saraksts.lv "Padziļinātā izpēte"');
         L.push('');
         aiChatHistory.forEach((t, i) => {
             if (i === 0 && aiChatSeeded) {
@@ -2041,7 +2050,7 @@ foreach ($prompts as $uq_cid => $uq_cat) {
         });
 
         // Serveris atbildi atdeva no keša (tiešs pieprasījums vai "Pārģenerēt" par agru) —
-        // Gemini netika izsaukts, rādām esošo.
+        // MI netika izsaukts, rādām esošo.
         currentAIStream.addEventListener('cached', e => {
             if (window.aiTimerInterval) clearInterval(window.aiTimerInterval);
             document.getElementById('ai-loader').style.display = 'none';
@@ -2138,11 +2147,15 @@ foreach ($prompts as $uq_cid => $uq_cat) {
                 const val = (attr.value || '').replace(/\s+/g, '').toLowerCase();
                 if (name.startsWith('on')) {
                     el.removeAttribute(attr.name);
+                } else if (name === 'target') {
+                    el.removeAttribute(attr.name);
                 } else if ((name === 'href' || name === 'src' || name === 'xlink:href') && val.startsWith('javascript:')) {
                     el.removeAttribute(attr.name);
                 }
             });
         });
+        // Avotu saites — jaunā cilnē (atbilde un saruna paliek atvērta) un bez SEO svara svešām vietnēm.
+        tpl.content.querySelectorAll('a[href]').forEach(a => { a.target = '_blank'; a.rel = 'nofollow noopener'; });
         // Plata tabula ritinās savā blokā, nevis izstiepj atbildi (visos ceļos: straume, kešs,
         // pregen, saruna — tie visi iet caur šo funkciju). tabindex — lai ritināt var arī ar
         // tastatūru (Safari ritināmu bloku bez fokusa neritina).
@@ -2162,6 +2175,7 @@ foreach ($prompts as $uq_cid => $uq_cat) {
     function simpleMarkdown(text) {
         let t = escapeHtml(text || '');
         t = t.replace(/\*\*([\s\S]*?)\*\*/g, '<strong>$1</strong>');
+        t = t.replace(/\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s()<>]+)\)/g, '<a href="$2">$1</a>');
         t = t.replace(/^### (.*)$/gm, '<h3>$1</h3>');
         t = t.replace(/^## (.*)$/gm, '<h2>$1</h2>');
         t = t.replace(/^# (.*)$/gm, '<h2>$1</h2>');
@@ -2176,7 +2190,10 @@ foreach ($prompts as $uq_cid => $uq_cat) {
 
     // Markdown -> drošs HTML. Ja marked nav ielādēts, lieto rezerves pārveidotāju.
     function mdToSafeHtml(text) {
-        const raw = (typeof marked !== 'undefined') ? marked.parse(text || '') : simpleMarkdown(text || '');
+        // Rinda vai punkts, kas sākas ar gadskaitli («2024. gadā…»), markdown izpratnē ir numurēts saraksts no 2024 —
+        // tas zaudēja tekstu «2024.» malā un atkāpi. Trīs un vairāk ciparu numuru sarakstos nav: punktu ekranējam.
+        const gadi = String(text || '').replace(/^([ \t>]*(?:(?:[-*+]|\d{1,2}[.)])[ \t]+)?)(\d{3,9})([.)])(?=\s)/gm, '$1$2\\$3');
+        const raw = (typeof marked !== 'undefined') ? marked.parse(gadi) : simpleMarkdown(text || '');
         return sanitizeAIHtml(raw);
     }
 </script>

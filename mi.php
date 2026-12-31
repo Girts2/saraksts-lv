@@ -40,7 +40,7 @@ $limit_l2  = max(5, (int)floor($limit_max / 2));                 // 15s aizture
 $ip_max_per_hour = max(0, (int)$sec_cfg['ip_max_per_hour']);     // jaunas analīzes stundā no vienas IP (0 = bez)
 $regen_min_days  = max(0, (int)$sec_cfg['regen_min_days']);      // "Pārģenerēt" tikai vecākām atbildēm
 
-// Kas maksā: keša trāpījumi un pēc IP atteiktie Gemini neizsauc — slodzē (spidometrā)
+// Kas maksā: keša trāpījumi un pēc IP atteiktie MI neizsauc — slodzē (spidometrā)
 // tos neskaita, tāpat kā master_top.php limitos.
 $costs = fn(array $r): bool => !in_array((string)($r['status'] ?? 'ok'), ['cached', 'blocked_ip'], true);
 
@@ -76,7 +76,7 @@ $recent_requests = array_filter($requests, function($req) use ($current_time, $c
 
 $count_10m     = count($recent_requests);
 $count_24h     = 0;                                       // visi pieprasījumi, arī bezmaksas (ar n skaitītāju)
-$count_24h_gen = count(array_filter($requests, $costs));  // Gemini izsaukumi (maksā)
+$count_24h_gen = count(array_filter($requests, $costs));  // MI izsaukumi (maksā)
 $status_24h    = [];
 foreach ($requests as $r) {
     $st = (string)($r['status'] ?? '—');
@@ -325,7 +325,11 @@ if ($count_10m >= $limit_max) $gauge_color = '#e74c3c'; // Sarkans
             <div class="card">
                 <h2>Ilgtermiņa slodze (24 Stundas)</h2>
                 <div class="stat-value"><?= $count_24h_gen ?></div>
-                <div style="color: var(--text-muted);">Gemini izsaukumi (maksā) · pieprasījumi kopā: <?= $count_24h ?></div>
+                <div style="color: var(--text-muted);">MI izsaukumi (maksā) · pieprasījumi kopā: <?= $count_24h ?></div>
+                <?php require_once __DIR__ . '/registrs/mi/claude_stream.php'; $cl_p = reg_claude_pauze(); /* kurš modelis atbild tagad */ ?>
+                <div style="color: var(--text-muted); margin-top: 6px;">Atbild: <strong><?= reg_claude_pieejams() ? 'Claude Sonnet 5.6' : 'Gemini (rezerve)' ?></strong><?php
+                    if (reg_claude_atslega() === '') echo ' — serverī nav Claude atslēgas';
+                    elseif ($cl_p) echo ' — Claude pauze līdz ' . date('H:i', (int)$cl_p['lidz']) . ': ' . htmlspecialchars((string)($cl_p['iemesls'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                 <div style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px;">
                     <?php foreach (['ok', 'aborted', 'error', 'cached', 'blocked', 'blocked_ip', 'run'] as $st): if (!empty($status_24h[$st])): ?>
                         <?= mi_status_badge($st) ?><span style="font-weight:700; margin-right:6px;"><?= $status_24h[$st] ?></span>

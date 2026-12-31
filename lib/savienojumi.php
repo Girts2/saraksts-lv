@@ -43,9 +43,9 @@ const SAV_SADALAS = [
     'konkursi' => ['nosaukums' => 'Konkursi', 'dati' => false, 'papildu_ca' => true,
                    'faili' => ['konkursi/lib/config.php', 'konkursi/lib/sync_engine.php'], // *_parser.php tikai parsē (XML vārdtelpas, saites)
                    'ua' => 'Mozilla/5.0 (compatible; SarakstsKonkursi/1.0; +https://saraksts.lv/konkursi.php)'], // TED_USER_AGENT
-    'mi'       => ['nosaukums' => 'MI (Gemini API)', 'dati' => false, 'papildu_ca' => false,
-                   'faili' => ['registrs/mi/gemini_client.php'],
-                   'ua' => null],                                                   // gemini_client.php UA nesūta
+    'mi'       => ['nosaukums' => 'MI (Gemini un Claude API)', 'dati' => false, 'papildu_ca' => false,
+                   'faili' => ['registrs/mi/gemini_client.php', 'registrs/mi/claude_stream.php'],
+                   'ua' => null],                                                   // API klienti UA nesūta
 ];
 
 /** Saimnieki, kurus nezondē: pati vietne. */

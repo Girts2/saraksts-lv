@@ -887,6 +887,20 @@ Papildu noteikumi:
     unset($reordered);
 }
 
+// Atbildes apjoms un forma (2026-12-31): Claude bez šī finanšu apskatu izvērsa ~830 vārdos un 8 tabulās — ilgi jāgaida un
+// telefonā grūti lasāms. Pieliek uzvednes beigās; jautājumiem un sarunai garumu nosaka pati uzvedne, tāpēc tur bez apjoma daļas.
+function reg_ai_forma(bool $jautajums): string {
+    return "\n\n[ATBILDES " . ($jautajums ? 'FORMA' : 'APJOMS UN FORMA — svarīgāk par augstāk prasīto detalizāciju') . "]\n"
+        . ($jautajums ? '' : "• Visa atbilde ne garāka par 550 vārdiem. Visas prasītās sadaļas paliek, bet katrā tikai būtiskākais: 2–4 punkti vai teikumi.\n"
+            . "• Sāc uzreiz ar pirmo prasīto sadaļu: bez kopēja virsraksta un bez ievada par to, ko darīsi.\n")
+        . <<<'TXT'
+• Ne vairāk kā divas tabulas visā atbildē, katrā ne vairāk kā 3 kolonnas ar īsiem virsrakstiem un 6 rindas (to lasa arī telefonā). Pārējos skaitļus raksti tekstā.
+• Rindkopu un punktu nesāc ar gadskaitli.
+• Vārdu "JSON" un datu lauku nosaukumus atbildē nelieto; raksti "uzņēmuma dati" vai "publiskie dati".
+• Internetā atrasto skaidri atdali no uzņēmuma datiem un nosauc vietni iekavās. Ja raksti par sodu, tiesvedību, sūdzību vai citu nelabvēlīgu faktu, norādi, uz kuru uzņēmumu tas attiecas, kad tas bija un vai lēmums ir galīgs; ja to nezini, tā arī pasaki. Pārbaudi, vai avots tiešām runā par šo uzņēmumu, nevis līdzīga nosaukuma uzņēmumu.
+TXT;
+}
+
 // ============================================================
 // 4. SSE PIEPRASĪJUMA APSTRĀDE
 // ============================================================
@@ -1219,6 +1233,7 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
     if (reg_adrese_slepta($jsonData['registration_number'] ?? null)) {
         $finalPrompt .= REG_SLEPTAS_ADRESES_MI;
     }
+    $finalPrompt .= reg_ai_forma($isUserQuestion);
     $companyName = $jsonData['company_name'] ?? 'Uzņēmums';
 
     echo "event: prompt\n";
@@ -1232,6 +1247,54 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
     // pirms žurnāla un limitiem.)
     if ($delay > 0) sleep($delay);
 
+    $t0 = microtime(true);
+    $rawStream = "";
+    $client_gone = false;
+    $http_code = 0; $curl_errno = 0; $curl_error = '';
+    $bez_mekles = reg_adrese_slepta($jsonData['registration_number'] ?? null);
+    // Gabals pārlūkam un $rawStream reizē. Klients aizgājis → ģenerējam klusām līdz galam (atbilde nonāk kešā).
+    $izsutit = function (string $s, bool $straume = true) use (&$rawStream, &$client_gone): void {
+        if (!$client_gone) {
+            echo $s;
+            flush();
+            if (connection_aborted()) $client_gone = true;
+        }
+        if ($straume) $rawStream .= $s;
+    };
+
+    // ── 1. Claude (registrs/mi/claude_stream.php) ────────────────────────────────────────────────────────────────
+    // Atbildi pārtaisa Gemini straumes formātā — to saprot pārlūks, un viss tālākais (kešs, žurnāls, garuma limits)
+    // paliek viens abiem. Ja Claude nav pieejams vai krīt PIRMS pirmā vārda, atbild Gemini (2.); ja krīt vidū —
+    // parastā «pārtraukta pusceļā» kļūda, jo divu modeļu tekstus vienā atbildē jaukt nedrīkst.
+    require_once $_SERVER['DOCUMENT_ROOT'] . '/registrs/mi/claude_stream.php';
+    $claude = null;
+    if (reg_claude_pieejams()) {
+        $gem_rinda = static fn(array $j): string => 'data: ' . json_encode($j, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
+        $gem_teksts = static fn(string $s): string => $gem_rinda(['candidates' => [['content' => ['parts' => [['text' => $s]]]]]]);
+        $claude = reg_claude_stream($finalPrompt, function (string $veids, string $s) use ($izsutit, $gem_teksts) {
+            // ping → SSE komentārs: domāšanas un meklēšanas laikā (~25 s) savienojums nedrīkst izskatīties miris.
+            $veids === 'teksts' ? $izsutit($gem_teksts($s)) : $izsutit(": .\n\n", false);
+        }, ['meklet' => !$bez_mekles]);
+        if ($claude['ok']) {
+            $avoti = reg_claude_avotu_rinda($claude['avoti']);
+            if ($avoti !== '') $izsutit($gem_teksts($avoti));
+            $izsutit($gem_rinda(['candidates' => [['finishReason' => $claude['finish'] === 'max_tokens' ? 'MAX_TOKENS' : 'STOP',
+                'groundingMetadata' => ['webSearchQueries' => $claude['queries']]]],
+                'usageMetadata' => ['promptTokenCount' => $claude['in'], 'cachedContentTokenCount' => $claude['cached'], 'thoughtsTokenCount' => $claude['think'],
+                    'candidatesTokenCount' => $claude['out'], 'totalTokenCount' => $claude['in'] + $claude['think'] + $claude['out']]]));
+        } else {
+            $pauze = reg_claude_ieslegt_pauzi($claude);
+            if (function_exists('applog_event')) {
+                applog_event('WARN', 'registrs', 'mi.claude', $buttonName . ' ' . $reg_nr . ' | HTTP ' . $claude['http'] . ' | ' . mb_substr($claude['err'], 0, 200)
+                    . ($claude['sakts'] ? ' | pārtrūka vidū' : ' | atbild Gemini') . ($pauze > 0 ? " | pauze {$pauze} s" : ''));
+            }
+        }
+        $http_code = (int)$claude['http'];
+    }
+    $sse_model = REG_CLAUDE_MODELIS; $thinkingLevel = REG_CLAUDE_EFFORT;
+
+    // ── 2. Gemini — rezerve ──────────────────────────────────────────────────────────────────────────────────────
+    if ($claude === null || (!$claude['ok'] && !$claude['sakts'])) {
     // MI paneļa modelis. 2026-08-18 pacelts no gemini-3-flash-preview uz 3.7-flash;
     // 2026-09-03 uz gemini-3.8-flash KOPĀ ar thinkingLevel 'low' (sk. zemāk) —
     // cena par tokenu ir tā pati ($0,75/$3,75), maiņas jēga ir tikai tā, ka 3.8
@@ -1251,7 +1314,7 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
     // dubultojas (~0,090), Hydrogen nē. Hydrogen 'medium' NOraidīts: domā VAIRĀK par 3.8,
     // 0,122 USD. Atpakaļ: 'gemini-3.8-flash' + 'medium' zemāk un 'saruna' rindā.
     $sse_model = 'gemini-4-hydrogen';
-    $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . $sse_model . ':streamGenerateContent?alt=sse&key=' . $gemini_api_key;
+    $url = (getenv('AB_GEMINI_URL') ?: 'https://generativelanguage.googleapis.com') /* vide — tikai testiem */ . '/v1beta/models/' . $sse_model . ':streamGenerateContent?alt=sse&key=' . $gemini_api_key;
 
     // Domāšanas līmenis: nokl. 'medium' kopš 2026-09-03 (dienas gaitā izmēģināts arī
     // 'low', bet lasot atbildes tas argumentācijā bija vājāks — automātiskie rādītāji
@@ -1280,28 +1343,17 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
         ]
     ];
     
-    $t0 = microtime(true);
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
     // Slēpta adrese: ievadē tās nav, tāpēc bez tīmekļa meklēšanas MI to nevar uzzināt un nosaukt (audits 2026-12-31).
-    if (reg_adrese_slepta($jsonData['registration_number'] ?? null)) unset($apiPayload['tools']);
+    if ($bez_mekles) unset($apiPayload['tools']);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($apiPayload));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
     
-    $rawStream = "";
-    $client_gone = false;
-    curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use (&$rawStream, &$client_gone) {
-        if (!$client_gone) {
-            echo $chunk;
-            flush();
-            // Klients aizgājis (cita lapa, aizvērts cilnis). Agrāk šeit straumi pārtrauca
-            // (return 0) un visu jau samaksāto izmeta; tagad ģenerējam līdz galam klusām,
-            // lai atbilde nonāk kešā un nākamais lasītājs to dabū par brīvu.
-            if (connection_aborted()) $client_gone = true;
-        }
-        // Pilnā straume teksta un usageMetadata izvilkšanai pēc pabeigšanas.
-        $rawStream .= $chunk;
+    // Pilnā straume ($rawStream) — teksta un usageMetadata izvilkšanai pēc pabeigšanas.
+    curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use ($izsutit) {
+        $izsutit($chunk);
         return strlen($chunk);
     });
 
@@ -1310,6 +1362,7 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
     $curl_errno = curl_errno($ch);
     $curl_error = curl_error($ch);
     unset($ch); // curl_close kopš PHP 8.0 nav vajadzīgs (8.5 — deprecated)
+    }
 
     // Pilno atbildes tekstu (diska kešam) saliekam PĒC straumes beigām no visas
     // straumes: TCP gabalā var būt VAIRĀKAS data rindas vai viena rinda pārdalīta
