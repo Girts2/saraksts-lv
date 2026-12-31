@@ -170,7 +170,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $fails = getenv('IZNEMSANA_VESTULE') ?: (sys_get_temp_dir() . '/iznemsana_vestule.txt');
                 $ok = @file_put_contents($fails, 'To: ' . implode(', ', IZN_SANEMEJI) . "\r\nSubject: $temats_kod\r\n$galvenes\r\n$teksts") !== false;
             } else {
-                $ok = @mail(implode(', ', IZN_SANEMEJI), $temats_kod, $teksts, $galvenes);
+                // -f = aploksnes sūtītājs (Return-Path). Bez tā tas ir hostinga servera konts: SPF iziet TĀ
+                // domēnam, kas nesakrīt ar From, un DKIM paraksta nav → DMARC fail (Google pārskats 22.11.2026).
+                // Ar -f SPF pārbauda saraksts.lv (hostinga izejošais relejs ir tā SPF ierakstā) un sakrīt ar From.
+                $ok = @mail(implode(', ', IZN_SANEMEJI), $temats_kod, $teksts, $galvenes, '-f' . IZN_ADRESATS);
+                if (!$ok) applog_event('WARN', 'registrs', 'iznemsana', 'formas vēstule: mail() atgrieza false');
             }
             if ($ok) {
                 // Post/Redirect/Get: pārlādējot lapu, vēstule neaiziet otrreiz.

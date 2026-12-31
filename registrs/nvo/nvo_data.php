@@ -13,6 +13,7 @@ declare(strict_types=1);
 // Fizisko personu vārdu skrubis (securing_measures) — šī sadaļa vaicā UR DB tieši,
 // tāpēc data_fetcher.php skrubis šeit neaizsniedzas.
 require_once __DIR__ . '/../lib/gdpr_scrub.php';
+require_once __DIR__ . '/../lib/sleptas_adreses.php';
 require_once __DIR__ . '/../lib/parskata_izvele.php'; // gada pārskata izvēles likums
 
 /** Savienojums ar papildu avotu DB (ārpus docroot). null, ja nav uzbūvēta. */
@@ -45,7 +46,7 @@ function nvo_q(?PDO $db, string $sql, array $args = []): array {
 function nvo_pamatdati(PDO $ur, string $rc): ?array {
     $r = nvo_q($ur, 'SELECT * FROM register WHERE regcode = ? LIMIT 1', [$rc]);
     if (!$r) return null;
-    $r = $r[0];
+    $r = reg_slept_adresi($r[0]);
     $reg = (string)($r['registered'] ?? '');
     $term = trim((string)($r['terminated'] ?? ''));
     $vecums = null;

@@ -6,6 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/../lib/formatters.php'; // py_str_float
 require_once __DIR__ . '/../lib/parskata_izvele.php'; // gada pārskata izvēles likums
+require_once __DIR__ . '/../lib/nace_labojumi.php';     // pārbaudīti NACE koda labojumi
 
 /** pandas astype(str) vienai vērtībai (float -> Python str, int/str kā ir). */
 function pd_str($v): string {
@@ -777,7 +778,7 @@ function build_nace_database(PDO $ur, string $out_db, ?callable $log = null): vo
             if (!isset($main[$rc])) continue;
             // NACE: pirmais derīgais (pandas 'first' izlaiž NA)
             if (!isset($seen_nace[$rc])) {
-                $nace = trim((string)($r['nace'] ?? ''));
+                $nace = trim((string)reg_nace_labots($rc, $r['y'], $r['nace'] ?? ''));
                 if ($nace !== '' && !isset($invalid_nace[$nace])) {
                     $main[$rc]['nace_raw'] = $nace;
                     $seen_nace[$rc] = true;

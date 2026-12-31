@@ -318,13 +318,15 @@ button.kk-link-btn { font-family: inherit; cursor: pointer; line-height: 1.25; }
 
 /* ── Responsīvs: <1100px nav labā paneļa (detaļas modālī), <760px avoti virs saraksta ── */
 @media (max-width: 1099px) {
-    .kk-layout { grid-template-columns: 230px 1fr; height: auto; min-height: 0; }
+    /* minmax(0, …): ar 1fr kolonna nesarūk zem garākā nelaužamā numura (LDz …), un telefonā lapa bija 620 px plata. */
+    .kk-layout { grid-template-columns: 230px minmax(0, 1fr); height: auto; min-height: 0; }
     .kk-detailpane { display: none; }
     .kk-sources, .kk-main { overflow-y: visible; }
     .kk-sources { align-self: start; position: sticky; top: 92px; max-height: calc(100vh - 110px); overflow-y: auto; }
 }
 @media (max-width: 760px) {
-    .kk-layout { grid-template-columns: 1fr; }
+    .kk-layout { grid-template-columns: minmax(0, 1fr); }
+    .kk-card-num { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
     .kk-sources { position: static; max-height: none; }
     .kk-sources-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
     .kk-sources-group, .kk-sources-region { grid-column: 1 / -1; }

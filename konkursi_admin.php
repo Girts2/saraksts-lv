@@ -23,7 +23,7 @@ ini_set('display_errors', '1');
 
 @mkdir(konkursi_data_dir(), 0775, true);
 $FLASH = konkursi_data_dir() . '/admin_flash.json';
-$PHPBIN_FILE = __DIR__ . '/registrs/build_state/php_bin.txt'; // koplieto ar data_admin
+$PHPBIN_FILE = __DIR__ . '/build_state/php_bin.txt'; // koplieto ar data_admin
 
 function e_(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 

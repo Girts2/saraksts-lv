@@ -342,6 +342,7 @@ function ks_http_download(string $url, string $dest, bool $quiet = false, ?strin
             CURLOPT_CONNECTTIMEOUT => 30,
             CURLOPT_USERAGENT      => TED_USER_AGENT,
             CURLOPT_FAILONERROR    => true,
+            CURLOPT_ENCODING       => '',   // gzip, ja serveris to piedāvā (BZP lapa 3,5 MB → ~10×); diskā vienmēr atkodēts
         ]);
         $ca = ks_ca_bundle();
         if ($ca !== null) curl_setopt($ch, CURLOPT_CAINFO, $ca);
@@ -648,6 +649,21 @@ function ks_extract_targz(string $tarGz, string $destDir): bool {
  * `notices` pašreizējo skatu. Saskarne (->execute($n)) ir tā pati, tāpēc visi
  * esošie izsaukumi paliek nemainīgi.
  */
+/**
+ * Rakstīšanas transakcija, kas slēdzeni paņem UZREIZ. PDO::beginTransaction() ir DEFERRED: pirmais SELECT (KsWriter vispirms
+ * nolasa pēdējo versiju) fiksē momentuzņēmumu, un, ja cits strādnieks pa to laiku ko ieraksta, mūsu pirmā rakstīšana krīt ar
+ * «database is locked» bez gaidīšanas. Tukšs UPDATE slēdzeni paņem pirms lasīšanas, un tad busy_timeout strādā.
+ */
+function ks_begin(PDO $pdo): void {
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec("UPDATE meta SET v = v WHERE k = ''");
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
 function ks_upsert_stmt(PDO $pdo): KsWriter {
     return new KsWriter($pdo);
 }
@@ -667,7 +683,7 @@ function ks_import_package(PDO $pdo, string $tarGz, int $year, int $issue, bool 
     $stmt = ks_upsert_stmt($pdo);
 
     $count = 0; $files = 0; $stopped = false;
-    $pdo->beginTransaction();
+    ks_begin($pdo);
     try {
         $it = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($extractDir, FilesystemIterator::SKIP_DOTS)
@@ -868,7 +884,7 @@ function ks_sync_iub(PDO $pdo): int {
         $pubDate = $d->format('Y-m-d');
         $count = 0;
         $skippedOver = 0;
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             foreach ($data as $item) {
                 if (!is_array($item)) continue;
@@ -983,7 +999,7 @@ function ks_sync_cvpis_api(PDO $pdo): int {
         if ($rows === null) { ks_log("  ⚠ CVP IS API lapa $page neizdevās — pārtraucu."); break; }
         if ($rows === []) continue;
 
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             foreach ($rows as $r) {
                 if (!is_array($r)) continue;
@@ -1276,7 +1292,7 @@ function ks_rhr_import_stream(PDO $pdo, array $months, DateTimeImmutable $now,
         $count = 0; $skippedTed = 0;
         $reader = new XMLReader();
         if (!$reader->open($tmp)) { @unlink($tmp); continue; }
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             // Straumējošā apstrāde: elements 1. dziļumā → readOuterXml + next() (uz nākamo māsu);
             // viss pārējais (teksti, atstarpes, sakne) → read().
@@ -2036,17 +2052,20 @@ function ks_sync_isutb(PDO $pdo): int {
 /** @return int importēto skaits */
 function ks_sync_bzp(PDO $pdo): int {
     $tz = new DateTimeZone('Europe/Riga');
-    $since = konkursi_meta_get($pdo, 'bzp_since');
-    if ($since === null || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $since)) {
-        $since = (new DateTimeImmutable('now', $tz))->modify('-' . BZP_BACKFILL_DAYS . ' days')->format('Y-m-d');
-    }
-    $since = ks_window_start($since);
+    // Kursors KATRAM veidam savs (audits 2026-12-31): kopīgais ņēma vismazāk pavirzījušos, un, kamēr viens veids
+    // krita, arī otrs katru nakti sāka no tās pašas dienas — Polija stāvēja 9. novembrī septiņas nedēļas.
+    $sakums = static function (string $type) use ($pdo, $tz): string {
+        foreach (["bzp_since_$type", 'bzp_since'] as $k) {
+            $v = konkursi_meta_get($pdo, $k);
+            if ($v !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) return ks_window_start($v);
+        }
+        return ks_window_start((new DateTimeImmutable('now', $tz))->modify('-' . BZP_BACKFILL_DAYS . ' days')->format('Y-m-d'));
+    };
+    $yesterday = (new DateTimeImmutable('now', $tz))->modify('-1 day')->format('Y-m-d');
     $until = (new DateTimeImmutable('now', $tz))->modify('+1 day')->format('Y-m-d');
     $maxPages = ks_cap(BZP_MAX_PAGES, 700);
     $stmt = ks_upsert_stmt($pdo);
     $imported = 0;
-    $minReached = null;   // vismazāk pavirzījies tips nosaka nākamo kursoru
-    $allComplete = true;
 
     foreach (['ContractNotice' => 'iepirkumi', 'TenderResultNotice' => 'rezultati'] as $type => $category) {
         // Datuma kursors: API lapošanas nav, bet rezultāti kārtoti augoši pēc
@@ -2054,26 +2073,36 @@ function ks_sync_bzp(PDO $pdo): int {
         // Dziļajā aizpildē rezultātus ņem tikai svaigos (arhīvs pildās uz priekšu).
         // Rezultātiem svaiguma robeža noņemta (sk. ks_backfill_keep) — logu
         // nosaka glabāšana (60 d) un KONKURSI_RESULTS_CAP.
-        $typeSince = $since;
-        $cursor = $typeSince . 'T00:00:00';
+        $cursor = $sakums($type) . 'T00:00:00';
         $complete = false;
         for ($page = 1; $page <= $maxPages; $page++) {
-            if (ks_stop_requested()) break 2;
+            if (ks_stop_requested() || ks_stage_over_budget()) break;
             $url = sprintf(BZP_API_URL_FMT, $type, $cursor, $until . 'T00:00:00');
             $tmp = konkursi_tmp_dir() . '/bzp.json';
-            if (!ks_http_download($url, $tmp, true)) { ks_log("  ⚠ BZP API neatbild ($type)."); break; }
-            $items = json_decode((string)file_get_contents($tmp), true);
-            @unlink($tmp);
-            if (!is_array($items) || !$items) { $complete = true; break; }
-            $lastPub = null;
-            foreach ($items as $it) {
-                if (!is_array($it)) continue;
-                if (is_string($it['publicationDate'] ?? null)) $lastPub = $it['publicationDate'];
-                $n = bzp_parse_item($it, $category);
-                if ($n === null || !ks_within_retention($n) || !ks_backfill_keep($n)) continue;
-                $stmt->execute($n);
-                $imported++;
+            // Lapa ir 2–3,5 MB; pārrāvums vienā lapā nedrīkst apturēt visu veidu. Kļūdu ks_http_download pieraksta pats.
+            $items = null;
+            for ($m = 1; $m <= 3 && $items === null && !ks_stage_over_budget(); $m++) {
+                if ($m > 1) sleep(5 * $m);
+                if (!ks_http_download($url, $tmp)) continue;
+                $items = json_decode((string)file_get_contents($tmp), true);
+                if (!is_array($items)) { ks_log('  ⚠ BZP: nederīgs JSON (' . json_last_error_msg() . ', ' . (int)@filesize($tmp) . " B, lapa $page)."); $items = null; }
+                @unlink($tmp);
             }
+            if ($items === null) { ks_log("  ⚠ BZP API neatbild ($type, lapa $page, no $cursor)."); break; }
+            if (!$items) { $complete = true; break; }
+            $lastPub = null;
+            ks_begin($pdo);   // lapa = viena īsa transakcija: 100 atsevišķi ieraksti paralēlajā fāzē prasīja ~8 s
+            try {
+                foreach ($items as $it) {
+                    if (!is_array($it)) continue;
+                    if (is_string($it['publicationDate'] ?? null)) $lastPub = $it['publicationDate'];
+                    $n = bzp_parse_item($it, $category);
+                    if ($n === null || !ks_within_retention($n) || !ks_backfill_keep($n)) continue;
+                    $stmt->execute($n);
+                    $imported++;
+                }
+                $pdo->commit();
+            } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
             if (count($items) < 100) { $complete = true; break; }
             $next = $lastPub !== null ? substr($lastPub, 0, 19) : null;
             if ($next === null) { $complete = true; break; }
@@ -2087,14 +2116,9 @@ function ks_sync_bzp(PDO $pdo): int {
             $cursor = $next;
             sleep(1);
         }
-        if (!$complete) $allComplete = false;
-        $reached = substr($cursor, 0, 10);
-        if ($minReached === null || $reached < $minReached) $minReached = $reached;
+        // Pabeigtam logam — vakardiena; nepabeigtam — reāli sasniegtais datums (lapu limits nedrīkst radīt caurumu).
+        konkursi_meta_set($pdo, "bzp_since_$type", $complete ? $yesterday : min(substr($cursor, 0, 10), $yesterday));
     }
-    // Kursors: pabeigtam logam — vakardiena; nepabeigtam — reāli sasniegtais
-    // datums (lapu limits nedrīkst radīt caurumu vēsturē).
-    $yesterday = (new DateTimeImmutable('now', $tz))->modify('-1 day')->format('Y-m-d');
-    konkursi_meta_set($pdo, 'bzp_since', $allComplete ? $yesterday : min($minReached ?? $yesterday, $yesterday));
     if ($imported > 0) ks_log("  ✓ BZP → $imported nacionālie paziņojumi.");
     return $imported;
 }
@@ -2132,7 +2156,7 @@ function ks_sync_bkms(PDO $pdo): int {
         if ($zip->open($tmp) !== true) { @unlink($tmp); ks_log("  ⚠ BKMS $day ZIP neatveras."); continue; }
 
         $count = 0; $skippedEu = 0;
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
@@ -3821,6 +3845,7 @@ function ks_sync_simap(PDO $pdo): int {
 
                 $exists->execute(['SIMAP-' . $pid]);
                 $row = $exists->fetch();
+                $exists->closeCursor();   // sk. KsStatement (db.php)
 
                 if (!$withDetail) {
                     // Rezultātu gājiens. Esošai rindai (parasti agrāk importēts
@@ -4088,6 +4113,7 @@ function ks_sync_mtender(PDO $pdo): int {
         $item = $items[$ocid] ?? []; // atsāktajiem meklēšanas ieraksta nav — mtender_notice tiek galā
         $exists->execute(['MTENDER-' . $ocid]);
         $row = $exists->fetch(PDO::FETCH_ASSOC);
+        $exists->closeCursor();
         if ($row !== false && ($row['deadline_date'] ?? null) !== null && $row['deadline_date'] !== '') {
             $done[] = $ocid; // termiņš jau ir — no rindas ārā
             continue;
@@ -4394,6 +4420,7 @@ function ks_sync_montenegro(PDO $pdo): int {
             if ($id > 0 && $caption !== CEJN_SMALL_CAPTION) {
                 $exists->execute(['CEJN-' . $id]);
                 $row = $exists->fetch(PDO::FETCH_ASSOC);
+                $exists->closeCursor();
                 // Jau ir ĪSTS termiņš DB → NEAIZTIEKAM (citādi montenegro_notice ar
                 // rounds=null pārrakstītu to ar null). Tikai bez-termiņa ielādē rounds.
                 if ($row !== false && ($row['deadline_date'] ?? null) !== null && $row['deadline_date'] !== '') continue;
@@ -4967,7 +4994,7 @@ function ks_sync_anac(PDO $pdo): int {
 
         // 2. piegājiens: būvē un raksta
         $count = 0; $skippedOver = 0;
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             foreach ($gare as $g) {
                 $n = anac_build_notice($g);
@@ -5100,6 +5127,23 @@ function ks_dedupe_all_vs_ted(PDO $pdo): int {
         $total += ks_dedupe_vs_ted($pdo, $src, $cc);
     }
     return $total;
+}
+
+/**
+ * Avoti, kas termiņu nedod (Serbija): konkurss palika «Aktīvie» līdz 90 dienām arī pēc līguma piešķiršanas — 2026-12-31
+ * tādi bija 5 403 no 11 592. Ja tam pašam pasūtītāja iepirkumam jau ir rezultāts, izsludinājumu no pašreizējā skata
+ * noņem (žurnāls notice_versions paliek, tāpēc nākamā ielāde to atpakaļ neieraksta). Rindas ar termiņu neaiztiek.
+ */
+const KS_PIESKIRTIE_AVOTI = ['JNRS'];
+
+function ks_drop_awarded(PDO $pdo): int {
+    $n = 0;
+    $del = $pdo->prepare("DELETE FROM notices WHERE source = :s AND category = 'iepirkumi' AND deadline_date IS NULL
+        AND contract_folder_id <> '' AND EXISTS (SELECT 1 FROM notices r WHERE r.source = notices.source AND r.category = 'rezultati'
+            AND r.contract_folder_id = notices.contract_folder_id AND r.buyer_name = notices.buyer_name
+            AND r.publication_date >= notices.publication_date)");
+    foreach (KS_PIESKIRTIE_AVOTI as $s) { $del->execute([':s' => $s]); $n += $del->rowCount(); }
+    return $n;
 }
 
 function ks_dedupe_notices(PDO $pdo, bool $dryRun = false): array {
@@ -5425,7 +5469,7 @@ function ks_translate_new_titles(PDO $pdo, ?int $maxTitles = null): int {
         if ($eur > 0) konkursi_meta_add($pdo, $metaK, $eur);   // atomāri — cits process var pieskaitīt pa vidu
 
         // Visa viļņa UPDATE vienā transakcijā (viens WAL commits ~160 rindām).
-        $pdo->beginTransaction();
+        ks_begin($pdo);
         try {
             foreach ($waveChunks as $i => $chunk) {
                 $lv = $res[$i] ?? null;
@@ -5705,17 +5749,36 @@ function ks_run_sync(array $opts = []): int {
 
         if ($runTed) { // TED posms (izlaižams ar --skip=ted / --only bez 'ted')
 
+        // Gada mija: pagājušā gada pēdējās paketes, kas publicētas pēc mūsu pēdējās decembra palaišanas. Citādi no 1. janvāra
+        // tās vairs neviens neprasītu.
+        if ((new DateTimeImmutable('now', new DateTimeZone('Europe/Riga')))->format('md') <= '0115'
+                && ($vecais = ks_last_imported_issue($pdo, $year - 1)) > 0) {
+            for ($i = $vecais + 1, $m = 0; $m < 2 && $i <= $vecais + 6 && !ks_stop_requested(); $i++) {
+                $url = ks_package_url($year - 1, $i);
+                if (ks_http_head($url) !== 200) { $m++; sleep(1); continue; }
+                $tarPath = konkursi_tmp_dir() . '/' . ks_issue_code($year - 1, $i) . '.tar.gz';
+                if (!ks_http_download($url, $tarPath)) break;
+                $c = ks_import_package($pdo, $tarPath, $year - 1, $i);
+                @unlink($tarPath);
+                if ($c < 0) break;
+                $imported += $c;
+                ks_log('  ✓ Pagājušā gada pakete ' . ks_issue_code($year - 1, $i) . " → $c paziņojumi.");
+            }
+        }
+
         $last = ks_last_imported_issue($pdo, $year);
         if ($last === 0) {
             // Pirmā palaišana šogad — atrod jaunāko un paņem tikai pēdējās $backfill paketes
             $latest = ks_find_latest_issue($year);
             if ($latest === 0) {
-                ks_log('✗ Neizdevās atrast nevienu TED paketi (tīkls? gads tikko sācies?).');
-                ks_state(['stage' => 'error', 'status' => 'error', 'error' => 'Nav atrasta neviena pakete']);
-                return 0;
+                // Gada pirmajās dienās jaunā gada pakešu vēl nav (pirmā — ap 2.–5. janvāri). Agrāk te bija return 0,
+                // un līdz tai nestrādāja NEVIENS avots: ne IUB, ne pārējie ~45, ne tīrīšana un tulkošana.
+                ks_log('⚠ TED: ' . $year . '. gada pakešu (vēl) nav — TED posmu izlaižu, pārējie avoti turpinās.');
+                $maxPackages = 0;
             }
-            $next = max(1, $latest - $backfill + 1);
-            ks_log("ℹ Pirmā palaišana: jaunākā pakete OJ S $latest, sāku no " . $next . '.');
+            // Gada sākumā (≤ 10. pakete) ņem no 1.: citādi pēc svētkiem publicētās pirmās paketes tiktu izlaistas.
+            $next = $latest <= 10 ? 1 : max(1, $latest - $backfill + 1);
+            if ($latest > 0) ks_log("ℹ Pirmā palaišana: jaunākā pakete OJ S $latest, sāku no " . $next . '.');
         } else {
             $next = $last + 1;
             ks_log("ℹ Pēdējā importētā pakete: OJ S $last, turpinu no $next.");
@@ -5824,6 +5887,8 @@ function ks_run_sync(array $opts = []): int {
         // tikai pēc tam prune — tam jāstrādā ar jau sakārtotām kategorijām.
         $moved = ks_recategorize_open($pdo);
         if ($moved > 0) ks_log("↪ $moved grozītu, bet vēl atvērtu konkursu → 'Aktīvie'.");
+        $piesk = ks_drop_awarded($pdo);
+        if ($piesk > 0) ks_log("✔ Noņemti $piesk izsludinājumi bez termiņa, kuriem jau ir rezultāts.");
         $dedup = ks_dedupe_notices($pdo);
         if ($dedup['removed'] > 0) {
             ks_log("⧉ Novākti {$dedup['removed']} dublējoši iepirkumi ({$dedup['groups']} grupas).");

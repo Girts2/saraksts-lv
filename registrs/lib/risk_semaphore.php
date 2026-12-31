@@ -345,7 +345,7 @@ if (!function_exists('reg_risk_semaphore')) {
                                 $signals[] = tst_signal('Gada pārskats', 'warn', 'Reģistrā nav neviena iesniegta gada pārskata.');
                             }
                         } elseif ($ry >= $expected) {
-                            $signals[] = tst_signal('Gada pārskats', 'ok', 'Jaunākais pārskats: par ' . $ry . '. gadu — iesniegts laikus.');
+                            $signals[] = tst_signal('Gada pārskats', 'ok', 'Jaunākais pārskats: par ' . $ry . '. gadu — iesniegts.');
                         } elseif ($expected - $ry === 1 && $nvo) {
                             $signals[] = $month <= 3
                                 ? tst_signal('Gada pārskats', 'ok', 'Jaunākais: par ' . $ry . '. gadu; ' . $expected . '. gada pārskata termiņš (31.03.) vēl nav pagājis.')

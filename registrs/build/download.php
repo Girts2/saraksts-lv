@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/spoguli.php';   // UR failu rezerves avots
 
 /**
  * curl kļūdas, kas nozīmē "saimnieks nav sasniedzams vai pārtrauc savienojumu", nevis "šī
@@ -30,6 +31,7 @@ require_once __DIR__ . '/config.php';
  */
 const DL_TIKLA_KLUDAS = [5, 6, 7, 8, 16, 18, 28, 35, 52, 55, 56, 92];
 const DL_TIKLA_HTTP = [502, 503, 504];
+const DL_NAV_JAUNAKS = 'rezerves kopija nav jaunāka par esošo failu';
 
 /**
  * Vesels skaitlis no vides; tukšs/neskaitlisks/negatīvs → noklusējums. Atšķirībā no `getenv() ?: x`
@@ -46,6 +48,16 @@ function dl_saimnieks(string $url): string {
     $h = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
     $p = parse_url($url, PHP_URL_PORT);
     return $p ? "$h:$p" : $h;
+}
+
+/** Rezerves avots šim URL (spoguli.php) vai null. $GLOBALS['__dl_spoguli_testam'] — tikai testiem. */
+function dl_spogulis(string $url): ?string {
+    return ($GLOBALS['__dl_spoguli_testam'] ?? DL_SPOGULI)[$url] ?? null;
+}
+
+/** Vai URL pats ir rezerves avots — tam lejupielādē tikai par diskā esošo jaunāku failu. */
+function dl_ir_spogulis(string $url): bool {
+    return in_array($url, $GLOBALS['__dl_spoguli_testam'] ?? DL_SPOGULI, true);
 }
 
 /**
@@ -68,7 +80,7 @@ const DL_TUKSUMS_ATLAUTS = [
  */
 function download_one(string $url, string $dest_path, int $timeout = 300, int $connect_timeout = 30): bool {
     $tmp = $dest_path . '.part';
-    $meginajums = static function (?string $cainfo) use ($url, $tmp, $timeout, $connect_timeout): array {
+    $meginajums = static function (?string $cainfo) use ($url, $tmp, $dest_path, $timeout, $connect_timeout): array {
         $fp = @fopen($tmp, 'wb');
         if ($fp === false) return [false, 0, 'fopen neizdevās: ' . $tmp, '', 0];
         $ch = curl_init($url);
@@ -84,12 +96,22 @@ function download_one(string $url, string $dest_path, int $timeout = 300, int $c
             CURLOPT_ENCODING => '',                // ja serveris sūta gzip, curl atkodē — diskā vienmēr jēls CSV
         ];
         if ($cainfo !== null) $opt[CURLOPT_CAINFO] = $cainfo;
+        // Iesaldēta kopija nedrīkst aizstāt svaigāku failu: curl salīdzina Last-Modified arī tad, ja serveris atbild 200.
+        $spog = dl_ir_spogulis($url) && is_file($dest_path);
+        if ($spog) {
+            clearstatcache(true, $dest_path);
+            $opt[CURLOPT_TIMECONDITION] = CURL_TIMECOND_IFMODSINCE;
+            $opt[CURLOPT_TIMEVALUE] = (int)filemtime($dest_path);
+        }
         curl_setopt_array($ch, $opt);
         $ok = curl_exec($ch);
         $no = curl_errno($ch);
         $err = curl_error($ch);
         $ctype = (string)(curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: '');
         $http = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        if ($spog && curl_getinfo($ch, CURLINFO_CONDITION_UNMET)) {
+            [$ok, $no, $err] = [false, 0, DL_NAV_JAUNAKS];
+        }
         unset($ch); // PHP >= 8.0 rokturi aizver automātiski (curl_close ir deprecated 8.5+)
         fclose($fp);
         return [$ok !== false, $no, $err, $ctype, $http];
@@ -110,6 +132,7 @@ function download_one(string $url, string $dest_path, int $timeout = 300, int $c
         @unlink($tmp);
         $GLOBALS['__dl_tikls'] = !$ok && (in_array($no, DL_TIKLA_KLUDAS, true) || in_array($http, DL_TIKLA_HTTP, true));
         $GLOBALS['__dl_kluda'] = $err !== '' ? $err : 'tukšs fails';
+        if ($err === DL_NAV_JAUNAKS) $GLOBALS['__dl_galigs'] = true;   // atkārtot nav jēgas
         if ($err !== '') error_log("Lejupielādes kļūda $url: $err");
         return false;
     }
@@ -386,14 +409,19 @@ function download_all_csvs(string $csv_dir, ?callable $log = null, ?array $urls_
     $pauze = function () use ($delay_s): void {   // saudzīga pauze starp failiem
         for ($w = 0; $w < $delay_s; $w++) { build_abort_if_stopped(); sleep(1); }
     };
+    $viens = null;
     // Viens fails: lejupielāde, žurnāls, drošinātāja skaitītājs. true = izdevās.
     $viens = function (string $url, string $filename, string $nr, int $meg, string $darbiba) use (
-        $csv_dir, $retry_s, $deadline, $log, $saimn_limits, $zonde_s, $budzets_atlicis, $izlaist, $zonde_ietilpst,
-        &$ok, &$fail, &$failed, &$pec_kartas, &$atmests_kops
+        $csv_dir, $retry_s, $deadline, $log, $saimn_limits, $zonde_s, $budzets_atlicis, $izlaist, $zonde_ietilpst, $atmests,
+        &$ok, &$fail, &$failed, &$pec_kartas, &$atmests_kops, &$viens
     ): bool {
         if (!$budzets_atlicis()) { $izlaist($filename, 'laika budžets beidzies'); return false; }
         $saimn = dl_saimnieks($url);
         $dest = $csv_dir . '/' . $filename;
+        $spogulis = dl_spogulis($url);
+        if ($spogulis !== null && $atmests(dl_saimnieks($spogulis))) $spogulis = null;
+        $meg_max = $meg;
+        if ($spogulis !== null) $meg = 1;   // ir rezerves avots — galveno atkārtoti negaida
         if ($log) $log("   -> [$nr] $darbiba$filename ...");
         [$success, $used] = download_with_retries($url, $dest, $meg, $retry_s, $log, $deadline);
         if ($success) {
@@ -408,14 +436,6 @@ function download_all_csvs(string $csv_dir, ?callable $log = null, ?array $urls_
             $izlaist($filename, 'laika budžets beidzies');
             return false;
         }
-        $fail++; $failed[] = $filename;
-        $kl = dl_pedeja_kluda();
-        if ($log) $log("      ! NEIZDEVĀS: $filename pēc $used mēģinājum" . ($used === 1 ? 'a' : 'iem') . ($kl !== '' ? " ($kl)" : '') . " — paliek iepriekšējā versija.");
-        // Būves beigu kopsavilkumam un admin žurnālam (build_all.php) — citādi rinda
-        // paliek 400 rindu žurnāla vidū, un "status: ok" to nerāda (recenzija 2026-10-14).
-        if (function_exists('avotu_bridinajumi')) {
-            avotu_bridinajumi("Lejupielāde: $filename neizdevās" . ($kl !== '' ? " ($kl)" : '') . ' — paliek iepriekšējā versija');
-        }
         // Drošinātājs: skaita tikai tīkla kļūmes (saimnieks neatbild / 502–504). Budžeta pārtraukts
         // fails par saimnieku neko neliecina; 4xx, 500 un atmests saturs nozīmē, ka saimnieks atbild.
         if (empty($GLOBALS['__dl_budzets'])) {
@@ -426,6 +446,20 @@ function download_all_csvs(string $csv_dir, ?callable $log = null, ?array $urls_
                     . ($zonde_ietilpst($saimn, $tagad) ? " un pēc {$zonde_s}s pārbaudīšu, vai tas atkal atbild."
                         : ' (pārbaudei laika budžetā vietas nav — paliek iepriekšējās versijas).'));
             }
+        }
+        // Rezerves avots (spoguli.php). Ne tad, ja beidzies budžets vai avots pats kopu iztukšojis.
+        if ($spogulis !== null && empty($GLOBALS['__dl_budzets']) && empty($GLOBALS['__dl_galigs'])) {
+            $kl = dl_pedeja_kluda();
+            if ($log) $log("      ! $saimn: neizdevās" . ($kl !== '' ? " ($kl)" : '') . ' — ņem kopiju no ' . dl_saimnieks($spogulis) . '.');
+            return $viens($spogulis, $filename, $nr, $meg_max, 'Rezerves kopija: ');
+        }
+        $fail++; $failed[] = $filename;
+        $kl = dl_pedeja_kluda();
+        if ($log) $log("      ! NEIZDEVĀS: $filename pēc $used mēģinājum" . ($used === 1 ? 'a' : 'iem') . ($kl !== '' ? " ($kl)" : '') . " — paliek iepriekšējā versija.");
+        // Būves beigu kopsavilkumam un admin žurnālam (build_all.php) — citādi rinda
+        // paliek 400 rindu žurnāla vidū, un "status: ok" to nerāda (recenzija 2026-10-14).
+        if (function_exists('avotu_bridinajumi')) {
+            avotu_bridinajumi("Lejupielāde: $filename neizdevās" . ($kl !== '' ? " ($kl)" : '') . ' — paliek iepriekšējā versija');
         }
         return false;
     };
@@ -450,8 +484,12 @@ function download_all_csvs(string $csv_dir, ?callable $log = null, ?array $urls_
         }
         if (!$budzets_atlicis()) { $izlaist($filename, 'laika budžets beidzies'); continue; }   // bez pauzes
         $saimn = dl_saimnieks($url);
-        if ($atmests($saimn)) { $atlikti[$saimn][] = [$url, $filename, "$i/$total"]; continue; }
-        $viens($url, $filename, "$i/$total", $attempts, 'Lejupielādē: ');
+        if ($atmests($saimn)) {
+            $spogulis = dl_spogulis($url);
+            if ($spogulis === null || $atmests(dl_saimnieks($spogulis))) { $atlikti[$saimn][] = [$url, $filename, "$i/$total"]; continue; }
+            $url = $spogulis;   // galvenais avots atmests — uzreiz rezerves kopija
+        }
+        $viens($url, $filename, "$i/$total", $attempts, dl_ir_spogulis($url) ? 'Rezerves kopija: ' : 'Lejupielādē: ');
         if ($i < $total) $pauze();   // izņemot pēc pēdējā
     }
 

@@ -12,9 +12,18 @@ declare(strict_types=1);
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/ted_parser.php'; // ted_truncate(), ted_norm_date()
 
-/** ISO datums-laiks → [YYYY-MM-DD, HH:MM] (vai [null, null]). */
-function nord_iso_dt(?string $s): array {
+/**
+ * ISO datums-laiks → [YYYY-MM-DD, HH:MM] (vai [null, null]). $zona — avota valsts laika josla avotiem, kas laiku dod UTC
+ * («…Z»): bez tās termiņš ziemā bija 1–2 h par agru, un vēls vakara termiņš — iepriekšējā dienā (audits 2026-12-31).
+ */
+function nord_iso_dt(?string $s, ?string $zona = null): array {
     if (!is_string($s) || $s === '') return [null, null];
+    if ($zona !== null && preg_match('/T\d{2}:\d{2}.*Z$/', trim($s))) {
+        try {
+            $d = (new DateTimeImmutable(trim($s)))->setTimezone(new DateTimeZone($zona));
+            return [$d->format('Y-m-d'), $d->format('H:i')];
+        } catch (Throwable $e) { /* zemāk — kā agrāk */ }
+    }
     if (!preg_match('/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/', trim($s), $m)) return [null, null];
     return [$m[1], $m[2] ?? null];
 }
@@ -38,7 +47,7 @@ function hilma_parse_item(array $it): ?array {
     $id = (string)($it['id'] ?? '');
     if ($id === '') return null;
 
-    [$dlDate, $dlTime] = nord_iso_dt($it['deadline'] ?? ($it['expirationDate'] ?? null));
+    [$dlDate, $dlTime] = nord_iso_dt($it['deadline'] ?? ($it['expirationDate'] ?? null), 'Europe/Helsinki');
 
     $mainType = (string)($it['mainType'] ?? '');
     // Grozīts, BET joprojām atvērts izsludinājums paliek 'iepirkumi': Somijā ~40
@@ -66,7 +75,7 @@ function hilma_parse_item(array $it): ?array {
     $buyer = $pick('organisationName');
     if ($title === null) return null;
 
-    [$pubDate] = nord_iso_dt($it['datePublished'] ?? null);
+    [$pubDate] = nord_iso_dt($it['datePublished'] ?? null, 'Europe/Helsinki');
     $cpv = nord_cpv_list($it['cpvCodes'] ?? null);
 
     $budget = null;
@@ -158,9 +167,9 @@ function doffin_parse_item(array $it): ?array {
         if (is_array($b) && !empty($b['organizationId'])) { $buyerId = (string)$b['organizationId']; break; }
     }
 
-    [$dlDate, $dlTime] = nord_iso_dt($it['deadline'] ?? null);
+    [$dlDate, $dlTime] = nord_iso_dt($it['deadline'] ?? null, 'Europe/Oslo');
     $pubDate = ted_norm_date(is_string($it['publicationDate'] ?? null) ? $it['publicationDate'] : null)
-        ?? nord_iso_dt($it['issueDate'] ?? null)[0];
+        ?? nord_iso_dt($it['issueDate'] ?? null, 'Europe/Oslo')[0];
 
     $budget = null;
     if (isset($it['estimatedValue']) && is_numeric($it['estimatedValue']) && (float)$it['estimatedValue'] > 0) {
@@ -361,7 +370,11 @@ function kommers_fields(string $html): array {
     if (!preg_match_all(
         '#<span class="label">([^<]*)</span>\s*<span class="text">[^<]*</span>\s*<span class="(?:value|dynamic-label)">([^<]*)</span>#',
         $html, $m, PREG_SET_ORDER
-    )) return $out;
+    )) {
+        // Nacionālā forma (ne eForms) ir cits izkārtojums: <b>Etiķete</b></div><div class="col-md-6">vērtība</div>.
+        // Līdz 2026-12-31 to nelasīja: 60 no 100 jaunākajiem bija «Nezināms pasūtītājs» bez termiņa.
+        if (!preg_match_all('#<b>([^<]*)</b>\s*</div>\s*<div class="col-md-6">([^<]*)</div>#', $html, $m, PREG_SET_ORDER)) return $out;
+    }
     foreach ($m as $x) {
         $k = trim(html_entity_decode(strip_tags($x[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $v = trim(preg_replace('#\s+#u', ' ',
@@ -405,22 +418,25 @@ function kommers_parse_item(string $kind, string $id, string $listTitle, ?string
     // 'Tidsfrist för mottagande av anbud' → DD/MM/YYYY
     $dlDate = null;
     $rawDl = kommers_val($f, 'Tidsfrist för mottagande av anbud')
-          ?? kommers_val($f, 'Tidsfrist för mottagande av anbudsansökningar');
+          ?? kommers_val($f, 'Tidsfrist för mottagande av anbudsansökningar')
+          ?? kommers_val($f, 'Sista dag då anbud eller anbudsansökan ska ha inkommit');   // nacionālā forma, ISO datums
     if ($rawDl !== null && preg_match('#(\d{2})/(\d{2})/(\d{4})#', $rawDl, $dm)) {
         $dlDate = $dm[3] . '-' . $dm[2] . '-' . $dm[1];
+    } elseif ($rawDl !== null && preg_match('#(\d{4}-\d{2}-\d{2})#', $rawDl, $dm)) {
+        $dlDate = $dm[1];
     }
 
-    $cpv = nord_cpv_list(implode(' ', $f['Huvudsaklig klassificering (cpv)'] ?? []));
+    $cpv = nord_cpv_list(implode(' ', $f['Huvudsaklig klassificering (cpv)'] ?? $f['Huvudsaklig CPV-kod'] ?? []));
     if (!$cpv) $cpv = array_values(array_unique(preg_match_all('#\b(\d{8})\b#', $detail, $cm) ? $cm[1] : []));
 
     $budget = null;
-    $rawVal = kommers_val($f, 'Beräknat värde exklusive moms');
+    $rawVal = kommers_val($f, 'Beräknat värde exklusive moms') ?? kommers_val($f, 'Uppskattat värde');
     if ($rawVal !== null) {
         $n = (float)preg_replace('#[^\d.]#', '', str_replace(',', '.', preg_replace('#\s#u', '', $rawVal)));
         if ($n > 0) $budget = $n;
     }
 
-    $buyer = kommers_val($f, 'Officiellt namn') ?? 'Nezināms pasūtītājs';
+    $buyer = kommers_val($f, 'Officiellt namn') ?? kommers_val($f, 'Officellt namn') /* sic — nacionālajā formā */ ?? 'Nezināms pasūtītājs';
 
     return [
         'id'                 => 'KOMMERS-' . $id,
@@ -429,7 +445,7 @@ function kommers_parse_item(string $kind, string $id, string $listTitle, ?string
         'title'              => ted_truncate($title, 400),
         'description'        => ted_truncate(kommers_val($f, 'Beskrivning'), KONKURSI_DESC_MAX),
         'buyer_name'         => ted_truncate($buyer, 300),
-        'buyer_id'           => kommers_val($f, 'Registreringsnummer'),
+        'buyer_id'           => kommers_val($f, 'Registreringsnummer') ?? kommers_val($f, 'Nationellt organisationsnummer'),
         'buyer_country'      => 'SE',
         'buyer_activity'     => null,
         'buyer_type'         => kommers_val($f, 'Köparens rättsliga status'),

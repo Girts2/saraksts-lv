@@ -59,6 +59,8 @@ if (!$vd_grupas) return;
 $vd = []; $vd_speka = 0;
 foreach ($vd_grupas as $g) {
     $g['apr'] = implode('; ', $g['apr']);
+    // Avots statusu mēdz neatjaunot: ja derīguma termiņš pagājis, atļauja nav «spēkā».
+    if ($g['speka'] && preg_match('/^\d{4}-\d\d-\d\d$/', $g['lidz']) && $g['lidz'] < date('Y-m-d')) { $g['speka'] = false; $g['st'] = 'Beidzies termiņš'; }
     if ($g['speka']) $vd_speka++;
     $vd[] = $g;
 }

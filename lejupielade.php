@@ -341,9 +341,9 @@ $pageDesc  = 'Viss Saraksts.lv pirmkods vienā failā, MIT licencē. Brīvi liet
                 Viss pirmkods vienā failā
             </h2>
             <p>
-                Viena PHP koda bāze, kas apkalpo visas astoņas vietnes sadaļas — Reģistrs, Nozare,
-                Struktūra, Konkursi, Iespēja, Pensionārs, Horoskops un šo lapu. Ietver datu būves
-                skriptus, administratora paneļus, sinhronizāciju ar ~25 iepirkumu avotiem un visu
+                Viena PHP koda bāze, kas apkalpo visas vietnes sadaļas — Reģistrs, Nozare,
+                Struktūra, Konkursi, Granti, Iespēja, Pensionārs, Horoskops un šo lapu. Ietver datu būves
+                skriptus, administratora paneļus, sinhronizāciju ar vairāk nekā 40 iepirkumu avotiem un visu
                 priekšpuses kodu.
             </p>
 
@@ -377,7 +377,7 @@ $pageDesc  = 'Viss Saraksts.lv pirmkods vienā failā, MIT licencē. Brīvi liet
                     <ul>
                         <li>Viss PHP, JavaScript un CSS kods</li>
                         <li>Datu lejupielādes un būves skripti</li>
-                        <li>Iespējas Python konveijers (9 soļi) ar pamācību</li>
+                        <li>Iespējas datu konveijers (9 soļi) ar pamācību</li>
                         <li>Administratora paneļi</li>
                         <li>Nozaru attēli (1049 gab.)</li>
                         <li>O*NET profesiju dati</li>
@@ -489,7 +489,7 @@ $pageDesc  = 'Viss Saraksts.lv pirmkods vienā failā, MIT licencē. Brīvi liet
                 <li><code>registrs/mi/key.php</code> — sava Gemini API atslēga, ja gribi MI funkcijas.</li>
                 <li><code>iespeja.php</code> un mapes <code>iespeja/</code> skripti — savas MySQL pieejas
                     telpiskajai datubāzei. Šī sadaļa <strong>prasa atsevišķu soli</strong>: tās datus
-                    neveido kopējā būve, bet Python konveijers — skat. <code>iespeja/README.md</code>.</li>
+                    neveido kopējā būve, bet atsevišķs datu konveijers — skat. <code>iespeja/README.md</code>.</li>
                 <li>Google Analytics ID (vietturis <code>G-XXXXXXXXXX</code>) un e-pasta adreses.</li>
                 <li><code>registrs/cookie/cookieconsent-init.js</code> — sīkdatņu un VDAR teksti ir
                     rakstīti konkrēti saraksts.lv. Tie ir juridiski saistoši tavai vietnei —

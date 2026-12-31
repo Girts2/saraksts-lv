@@ -42,6 +42,9 @@ export function setupAutocomplete(inputEl, listEl) {
 
     inputEl.addEventListener('input', function() {
         clearTimeout(searchTimeout);
+        // Teksts mainīts → iepriekš izvēlētās pilsētas koordinātas vairs neder. Agrāk tās palika, un ar roku ierakstīta
+        // «Tokija» klusi rēķināja Rīgu; bez tām main.js palūdz izvēlēties pilsētu no saraksta (audits 2026-12-31).
+        ['data-lat', 'data-lon', 'data-timezone'].forEach(a => this.removeAttribute(a));
         const query = this.value;
 
         if (!query || query.length < 3) {

@@ -40,15 +40,17 @@ export const LOT_INTERPRETATIONS = {
  */
 export function buildHellenisticProfile(data) {
     const { sect, humor, helmsman, spiritLot, fortuneLot } = data;
+    const s = HELLENISTIC_SECT[sect];
+    const nez = 'Nav nosakāms bez dzimšanas laika (dienas vai nakts dzimšana).';
 
     return {
         "1. Pamatraksturs (Ascendents)": `Dzīves stūrmanis: ${helmsman.planet} (${helmsman.condition}). Fokuss: ${helmsman.house}. māja.`,
         "2. Bāzes temperaments": HELLENISTIC_HUMORS[humor] || "Hibrīda Temperaments",
-        "3. Emocionālais fons": `${HELLENISTIC_SECT[sect].name}: ${HELLENISTIC_SECT[sect].desc}`,
+        "3. Emocionālais fons": s ? `${s.name}: ${s.desc}` : nez,
         "4. Iekšējā motivācija": `${LOT_INTERPRETATIONS.Spirit} Pozīcija: ${spiritLot.sign}.`,
         "5. Adaptācija realitātei": `${LOT_INTERPRETATIONS.Fortune} Pozīcija: ${fortuneLot.sign}.`,
-        "7. Atbalsta resursi": `Subjekta dabiski labvēlīgais faktors: ${HELLENISTIC_SECT[sect].benefic}.`,
-        "8. Iekšējie šķēršļi": `Kritiskais destruktīvais faktors: ${HELLENISTIC_SECT[sect].malefic}.`,
+        "7. Atbalsta resursi": s ? `Subjekta dabiski labvēlīgais faktors: ${s.benefic}.` : nez,
+        "8. Iekšējie šķēršļi": s ? `Kritiskais destruktīvais faktors: ${s.malefic}.` : nez,
         "11. Dzīves vadošais spēks": `Oikodespotes: ${data.oikodespotes}. Noteicošā dzīves tēma un 'kapteinis'.`
     };
 }

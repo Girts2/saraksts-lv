@@ -8,7 +8,7 @@ header('Content-Type: application/json; charset=utf-8');
 $db_file = __DIR__ . '/companies.sqlite';
 $results = [];
 
-if (!isset($_GET['term'])) {
+if (!is_string($_GET['term'] ?? null)) {   // arī ?term[]=x
     echo json_encode($results);
     exit;
 }
@@ -30,6 +30,9 @@ if (!empty($term)) {
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 
         $normalized_search_term = mb_strtolower($term, 'UTF-8');
+        // Reģ. numurs ar atstarpēm vai PVN prefiksu: «4000 3032 949», «LV40003032949».
+        $cip = preg_replace('/^lv/', '', preg_replace('/[\s.\-]+/u', '', $normalized_search_term));
+        if (preg_match('/^\d{11}$/', $cip)) $normalized_search_term = $cip;
         $cleaned_normalized_search_term = preg_replace('/[^\p{L}\p{N}\s]/u', '', $normalized_search_term);
         $cleaned_normalized_search_term = preg_replace('/\s+/', ' ', $cleaned_normalized_search_term);
 
@@ -45,6 +48,18 @@ if (!empty($term)) {
         if ($fts_query === '') {
             echo json_encode([]);
             exit;
+        }
+
+        // Papildu varianti, ja pamata meklējums nedod pilnu sarakstu (audits 2026-12-31): indeksā nosaukums ir BEZ juridiskās
+        // formas un pieturzīmes tur dala vārdus, tāpēc «SIA Rimi Latvia», «A/S Olainfarm», «D&D Latvija» neatrada neko.
+        $varianti = [[$fts_query, $cleaned_normalized_search_term, $search_term_word_count]];
+        $forma = '(?:sia|as|a\/s|ik|iu|z\/s|zs|ks|ps|sabiedrība ar ierobežotu atbildību|akciju sabiedrība|individuālais komersants|zemnieku saimniecība|biedrība|nodibinājums)';
+        $bez = trim((string)preg_replace(['/^\s*' . $forma . '(?=[\s,"„“”«]+)/u', '/[\s,"“”»]+' . $forma . '\s*$/u'], ' ', $normalized_search_term));
+        foreach ([$bez, $normalized_search_term] as $v) {   // vispirms bez formas: «a/s swedbank» → Swedbank, ne «a* s* …»
+            $v = trim((string)preg_replace('/[^\p{L}\p{N}]+/u', ' ', $v));
+            $vv = preg_split('/\s+/u', $v, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $m = implode(' ', array_map(static fn($w) => $w . '*', $vv));
+            if ($vv && !in_array($m, array_column($varianti, 0), true)) $varianti[] = [$m, $v, count($vv)];
         }
 
         // LABOJUMS: Mainām LIMIT no 8 uz 25
@@ -66,12 +81,16 @@ if (!empty($term)) {
             LIMIT 25
         ");
 
-        $stmt->bindValue(':fts_query', $fts_query, PDO::PARAM_STR);
-        $stmt->bindValue(':exact_term', $cleaned_normalized_search_term, PDO::PARAM_STR);
-        $stmt->bindValue(':search_term_word_count', $search_term_word_count, PDO::PARAM_INT);
-
-        $stmt->execute();
-        $results = $stmt->fetchAll();
+        $pec_koda = [];
+        foreach ($varianti as [$m, $precizi, $skaits]) {
+            if (count($pec_koda) >= 25) break;
+            $stmt->bindValue(':fts_query', $m, PDO::PARAM_STR);
+            $stmt->bindValue(':exact_term', $precizi, PDO::PARAM_STR);
+            $stmt->bindValue(':search_term_word_count', $skaits, PDO::PARAM_INT);
+            $stmt->execute();
+            foreach ($stmt->fetchAll() as $rinda) $pec_koda['r' . $rinda['regcode']] ??= $rinda;
+        }
+        $results = array_slice(array_values($pec_koda), 0, 25);
         // Izņemtie profili (registrs/lib/izslegtie.php). Būve tos no companies.sqlite jau izmet;
         // šis filtrs sedz laiku līdz nākamajai būvei pēc jauna ieraksta.
         require_once __DIR__ . '/../../lib/izslegtie.php';

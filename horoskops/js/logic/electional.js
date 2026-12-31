@@ -1,3 +1,4 @@
+import { lokalaisDatums } from './lokalais_datums.js?v=1';
 // ─────────────────────────────────────────────────────────────────────────────
 // ELEKCIONĀLAIS DZINĒJS — "Kad rīkoties"
 // ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +78,7 @@ function addDays(dateStr, n) {
 
 function localTodayStr(tz) {
     if (tz && window.moment) { try { return window.moment.tz(tz).format('YYYY-MM-DD'); } catch (e) {} }
-    return new Date().toISOString().split('T')[0];
+    return lokalaisDatums();
 }
 
 const WEEKDAY_LV = ['Svētdiena','Pirmdiena','Otrdiena','Trešdiena','Ceturtdiena','Piektdiena','Sestdiena'];

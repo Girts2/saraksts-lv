@@ -41,7 +41,7 @@
   EU Funding & Tenders Portal and the Latvian Society Integration Foundation.
 - https://saraksts.lv/granti/{slug} — viens konkurss: termiņš, finansējums, kam der,
   strukturēts apraksts latviski un tieša saite uz pieteikuma iesniegšanu.
-  Slug = identifikators mazajiem burtiem ar defisēm: eu-horizon-msca-2026-pf-01-01,
+  Slug = identifikators mazajiem burtiem ar defisēm: eu-horizon-eie-2027-02-connect-01,
   sif-6143647 / slug = the source identifier lowercased with dashes.
 - ES konkursu apraksti ir MAŠĪNTULKOJUMI latviski; katrā lapā ir poga uz oriģinālu angliski
   (?val=en) un uz avota portālu / EU texts are machine translations; every page links to the

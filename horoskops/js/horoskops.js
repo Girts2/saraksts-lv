@@ -1,3 +1,4 @@
+import { lokalaisDatums } from './logic/lokalais_datums.js?v=1';
 import { initAstroCore, getJulianDay, getAstronomicalData, formatDegree } from "./core_astro.js?v=9";
 import { analyzeMayaMatrix, KEYS_TARO, NAVAL_DESCRIPTIONS, COLOR_PROFILES, TATVA_PROFILES, TONE_PROFILES, calculateMayanOracle, calculateTrecena } from "./maya_toltec.js?v=6";
 import { getBaziPillars, calculateFiveElementsBalance, calculateTenGods, findBaZiConflicts, GET_HIDDEN_STEMS, calculateDaymasterStrength, calculateLuckPillars, getBaZiCombinations, calculateSymbolicStars } from "./bazi.js?v=12";
@@ -8,7 +9,7 @@ import {
     calculateLeadership, calculateStressResilience, calculateTeamwork, 
     calculateMotivation, calculatePerformanceStyle, calculatePotentialRisks 
 } from "./scoring.js?v=6";
-import { calculatePersonality } from "./logic/personality.js?v=2";
+import { calculatePersonality } from "./logic/personality.js?v=3";
 import { buildInfluenceReport } from "./logic/influence.js?v=8";
 import { calculateLeadershipType } from "./logic/leadership_type.js";
 import { calculateCareerSuggestions } from "./logic/career_suggestions.js?v=2";
@@ -16,7 +17,7 @@ import { buildVedicPsychologyProfile } from "./vedic_interpretations.js?v=8";
 import { generateHybridIntelligenceReport } from "./cross_cultural_interpretations.js?v=7";
 import { buildWesternPsychologyProfile } from "./western_interpretations.js?v=4";
 import { calculateCareerAnchors } from "./logic/career_anchors.js?v=5";
-import { calculateTimingStrategy } from "./logic/timing_strategy.js?v=6";
+import { calculateTimingStrategy } from "./logic/timing_strategy.js?v=7";
 import { calculateRelationshipDynamics } from "./logic/relationship_dynamics.js?v=4";
 import { calculateExistentialAudit } from "./logic/existential_audit.js?v=5";
 import { calculatePsychosomaticAudit } from "./logic/psychosomatic_audit.js?v=3";
@@ -26,8 +27,8 @@ import { calculatePracticalScenarios } from "./logic/practical_scenarios.js?v=4"
 import { interpretLuckPillar } from "./luck_pillar_interpretations.js?v=4";
 import { buildChinesePsychologyProfile } from "./chinese_interpretations.js?v=2";
 import { buildMayanPsychologyProfile, MAYAN_ARCHETYPES } from "./mayan_interpretations.js";
-import { buildHellenisticProfile } from "./hellenistic_interpretations.js";
-import { generateExecutiveSummary } from "./intelligence_core.js?v=2";
+import { buildHellenisticProfile } from "./hellenistic_interpretations.js?v=1";
+import { generateExecutiveSummary } from "./intelligence_core.js?v=3";
 import { computeTimeSweep } from "./logic/time_sweep.js?v=5";
 import { computeMaskSynthesis, ELEMENT_META, elementPersonaText } from "./logic/mask_synthesis.js?v=6";
 import { localToUtc } from "./timezone/local_to_utc.js?v=1";
@@ -209,7 +210,7 @@ export async function generateFullProfile(birthDateString, birthTimeStr, lat, lo
     
     // Ņemam šodienas datumu kā target
     const todayExact = new Date();
-    const todayStr = todayExact.toISOString().split('T')[0];
+    const todayStr = lokalaisDatums(todayExact);
     const currentDasha = getCurrentDasha(periods, todayStr);
     
     // Šodienas astronomija tranzītiem un Mēness fāzei
@@ -376,8 +377,12 @@ export async function generateFullProfile(birthDateString, birthTimeStr, lat, lo
         return { name: p, condition: condition };
     });
 
+    // Bez dzimšanas laika dienas/nakts dzimšanu noteikt nevar. Agrāk šādiem profiliem vienmēr bija «Nakts» (Ascendents = Saule),
+    // un tas nobīdīja vērtējumus; tukša vērtība = neitrāli punkti (personality.js, big_five.js; audits 2026-12-31).
+    const sectZinama = isTimeUnknown ? '' : sect;
+
     const hellenisticData = {
-        sect: sect,
+        sect: sectZinama,
         humor: hellenisticHumor,
         helmsman: helmsman,
         oikodespotes: helmsman.planet,
@@ -398,7 +403,7 @@ export async function generateFullProfile(birthDateString, birthTimeStr, lat, lo
             time: birthTimeStr,
             isTimeUnknown: isTimeUnknown,
             jd: Number(jd.toFixed(4)),
-            sect: sect,
+            sect: sectZinama,
             lat: lat,
             lon: lon,
             timezone: timezone
@@ -747,7 +752,7 @@ function buildWesternTransitWeek(natalTropical, lat, lon, timezone = null) {
     const ORB = 1.5;
     const sep = (a, b) => { let d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
-    const today = new Date(); today.setUTCHours(12, 0, 0, 0);
+    const today = new Date(lokalaisDatums() + 'T12:00:00Z');   // tas pats datums, ko lieto lunar_calendar
     
     // Precalculate positions for 9 days (from offset -1 to 7) to allow interpolation
     const dailyPos = [];
@@ -840,7 +845,7 @@ function buildWesternTransitWeek(natalTropical, lat, lon, timezone = null) {
 function buildLunarCalendar(lat, lon, birthNakIdx) {
     const calendar = [];
     // UTC pusdienlaiks — izvairies no setHours (lokālā TZ) radītas nobīdes
-    const todayDateStr = new Date().toISOString().split('T')[0];
+    const todayDateStr = lokalaisDatums();
     const today = new Date(todayDateStr + 'T12:00:00Z');
     
     // Tara Bala (Dienas Intensitātes) definīcijas

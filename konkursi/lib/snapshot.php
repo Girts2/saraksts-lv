@@ -106,7 +106,7 @@ function konkursi_sources_cached(PDO $pdo, bool $archive): array {
     }
     $data = konkursi_sources_data($pdo, $archive);
     try {
-        konkursi_meta_set($pdo, $key, json_encode(['sync' => $sync, 'data' => $data], JSON_UNESCAPED_UNICODE));
+        konkursi_meta_set($pdo, $key, json_encode(['sync' => $sync, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
     } catch (Throwable $e) {
         // lasīšanas ceļš (tīmekļa pieprasījums) — ja DB tobrīd aizņemta, paliekam bez keša
     }
@@ -119,7 +119,7 @@ function konkursi_sources_cache_warm(PDO $pdo): void {
     foreach ([false, true] as $archive) {
         $data = konkursi_sources_data($pdo, $archive);
         konkursi_meta_set($pdo, 'sources_cache_' . ($archive ? 'a' : 'n'),
-            json_encode(['sync' => $sync, 'data' => $data], JSON_UNESCAPED_UNICODE));
+            json_encode(['sync' => $sync, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
     }
 }
 
@@ -241,7 +241,7 @@ function konkursi_snapshot_build(PDO $pdo): array {
 function konkursi_snapshot_write(PDO $pdo): string {
     $path = konkursi_snapshot_path();
     @mkdir(dirname($path), 0775, true);
-    $json = json_encode(konkursi_snapshot_build($pdo), JSON_UNESCAPED_UNICODE);
+    $json = json_encode(konkursi_snapshot_build($pdo), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($json === false) throw new RuntimeException('Momentuzņēmuma JSON kodēšana neizdevās.');
     $tmp = $path . '.tmp';
     if (file_put_contents($tmp, $json) === false) {

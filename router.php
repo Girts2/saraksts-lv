@@ -63,7 +63,7 @@ if (preg_match('#^/top/([a-z-]+)/?$#', $uri, $m)) {
 }
 
 // 1b2. Per-NACE SEO lapa: /nozare/{kods} -> nozare_nace.php (produkcijā .htaccess).
-if (preg_match('#^/nozare/([A-Ua-u]|[0-9]{2}(?:\.[0-9]{1,2})?)/?$#', $uri, $m)) {
+if (preg_match('#^/nozare/([A-Va-v]|[0-9]{2}(?:\.[0-9]{1,2})?)/?$#', $uri, $m)) {
     $_GET['kods'] = $m[1];
     chdir($docroot);
     require __DIR__ . '/nozare_nace.php';

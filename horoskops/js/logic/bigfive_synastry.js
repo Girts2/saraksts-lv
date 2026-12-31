@@ -15,7 +15,7 @@
 //   D(A,B) = sqrt( Σ ((a_i-b_i)/100)² / n )   →   līdzība = round((1-D)*100)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { calculateBigFive } from './big_five.js?v=2';
+import { calculateBigFive } from './big_five.js?v=3';
 
 const clamp100 = v => Math.max(0, Math.min(100, v));
 

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/formatters.php';
+require_once __DIR__ . '/sleptas_adreses.php';
 require_once __DIR__ . '/financial_engine.php';
 require_once __DIR__ . '/segmenter.php';
 require_once __DIR__ . '/ai_json.php';
 require_once __DIR__ . '/description_builder.php';
 require_once __DIR__ . '/nace_map.php';
 require_once __DIR__ . '/nace_crosswalk.php';
+require_once __DIR__ . '/nace_labojumi.php';
 
 const MASKING_CONFIG = [
     'members' => ['latvian_identity_number_masked', 'birth_date'],
@@ -303,12 +305,13 @@ function prepare_faq_data(array $page_data): array {
     $form_group = $segment['form_group'] ?? null;
 
     $address = $page_data['formattedAddressForHtml'] ?? null;
-    if ($address !== null && $address !== '—') {
+    // Slēptai adresei (sleptas_adreses.php) jautājumu neliek: atbildē būtu tikai pilsēta.
+    if ($address !== null && $address !== '—' && !reg_adrese_slepta($page_data['search_reg_nr'] ?? null)) {
         $q = "Kāda ir {$company_title} juridiskā adrese?";
         if ($status === 'Likvidēts') {
             $q = "Kāda bija {$company_title} pēdējā reģistrētā juridiskā adrese?";
         }
-        $faq[] = ['question' => $q, 'answer' => "Juridiskā adrese ir {$address}."];
+        $faq[] = ['question' => $q, 'answer' => 'Juridiskā adrese ir ' . $address . (str_ends_with($address, '.') ? '' : '.')];
     }
 
     if ($status === 'Likvidēts') {
@@ -347,7 +350,8 @@ function prepare_faq_data(array $page_data): array {
                     $emp_int = (int)(float)$employees;
                     $faq[] = [
                         'question' => "Cik darbinieku bija uzņēmumam {$company_title} {$year}. gadā?",
-                        'answer' => "{$year}. gadā uzņēmumā vidēji bija nodarbināti {$emp_int} darbinieki.",
+                        'answer' => "{$year}. gadā uzņēmumā vidēji bija "
+                            . ($emp_int % 10 === 1 && $emp_int % 100 !== 11 ? "nodarbināts {$emp_int} darbinieks." : "nodarbināti {$emp_int} darbinieki."),
                     ];
                 }
             }
@@ -740,7 +744,8 @@ function get_company_details_for_panel($company_main_data, string $search_reg_nr
                 $idx = explode('.', (string)$index_val)[0];
                 $address_parts[] = "LV-{$idx}";
             }
-            $details['formattedAddressForHtml'] = implode(', ', $address_parts);
+            $details['formattedAddressForHtml'] = implode(', ', $address_parts)
+                . (reg_adrese_slepta($search_reg_nr) ? REG_SLEPTAS_ADRESES_PIEZIME : '');
         }
     }
 
@@ -846,6 +851,8 @@ function reg_meta_bagatina(string $base, array $page_data, $company_main, array 
     $adrese = $company_main !== null ? (string)($company_main['address'] ?? '') : '';
     if ($adrese !== '') {
         $d = array_values(array_filter(array_map('trim', explode(',', str_replace('""', '"', $adrese))), fn($x) => $x !== ''));
+        // Slēptai adresei ielas daļas nav (sleptas_adreses.php) — tukša vieta tās pozīcijā, lai vieta ir priekšpēdējā.
+        if (reg_adrese_slepta($company_main['regcode'] ?? null)) $d[] = '';
         $vieta = count($d) >= 3 ? $d[count($d) - 2] : (count($d) === 2 ? $d[0] : '');
         // Punktu liek tikai tad, ja vērtība ar to jau nebeidzas — UR saīsinājumi
         // ("Ķekavas pag.", "Siguldas nov.") citādi dod "pag..".
@@ -976,6 +983,8 @@ function prepare_seo_metadata(array &$page_data): array {
         $address_val = $company_main['address'] ?? null;
         $address_str = $address_val !== null ? str_replace('""', '"', (string)$address_val) : '';
         $addr_parts = array_values(array_filter(array_map('trim', explode(',', $address_str)), fn($p) => $p !== ''));
+
+        if ($addr_parts && reg_adrese_slepta($search_reg_nr)) $addr_parts[] = null;   // ielas daļa izņemta (sleptas_adreses.php)
 
         $street = null; $locality = null; $addr_region = null;
         $n_parts = count($addr_parts);
@@ -1270,7 +1279,9 @@ function prepare_data_for_results_tables(array $page_data): array {
 function prepare_summary_table_data(array $all_processed_data, array $sankey_years, int $max_years = 10): array {
     $summary = ['UGP' => [], 'UKGP' => []];
 
-    $relevant = $sankey_years;
+    // Gadi ir visi pārskatu gadi, ne tikai tie, kam ir ko zīmēt plūsmas diagrammā: ja jaunākajā pārskatā PZA ir nulles, šis
+    // gads agrāk pazuda, un «jaunākais pārskats» 3 417 uzņēmumiem rādīja vecāku gadu (40103745787: 2022, kaut ir 2025).
+    $relevant = empty($sankey_years) ? [] : array_keys($all_processed_data);
     if (empty($relevant)) {
         // Rezerves ceļš tikai tad, ja PZA rindas NAV NEVIENAM gadam — tas ir biedrību
         // un nodibinājumu gadījums (UR tiem ieņēmumu/izdevumu pārskatu nepublicē).
@@ -1399,6 +1410,7 @@ function get_company_nace_info(array $results): array {
     $nace_code_str = '0000';
     $nace_description = 'Nenoteikta nozare';
     $nace_link_code = null;
+    $nace_piezime = null; // tikai labotam kodam (nace_labojumi.php)
 
     try {
         $tax_data = $results['pdb_nm_komersantu_samaksato_nodoklu_kopsumas_odata'] ?? [];
@@ -1416,6 +1428,12 @@ function get_company_nace_info(array $results): array {
 
             foreach ($valid as $record) {
                 $raw_code = get_raw_value($record, 'Pamatdarbibas_NACE_kods');
+                // Pārbaudīts labojums (nace_labojumi.php), ja VID kopas rinda ir novecojusi.
+                $lab = reg_nace_labojums($record['Registracijas_kods'] ?? null, $record['Taksacijas_gads_num'], $raw_code);
+                if ($lab !== null) {
+                    $raw_code = $lab['kods'];
+                    $nace_piezime = "Kods no VID publiskojamo datu bāzes (pārbaudīts {$lab['parbaudits']}); VID atvērto datu kopā par {$lab['gads']}. gadu ir {$lab['kopa']}.";
+                }
                 if ($raw_code !== null && !in_array(trim((string)$raw_code), ['?', '', '0', '00', 'nan', 'None'], true)) {
                     $candidate = trim((string)$raw_code);
                     if ($candidate !== '0000') {
@@ -1450,7 +1468,7 @@ function get_company_nace_info(array $results): array {
         // Python drukā kļūdu; šeit klusi paliekam pie noklusējuma
     }
 
-    return ['nace_code' => $nace_code_str, 'nace_description' => $nace_description, 'nace_link_code' => $nace_link_code];
+    return ['nace_code' => $nace_code_str, 'nace_description' => $nace_description, 'nace_link_code' => $nace_link_code, 'nace_piezime' => $nace_piezime];
 }
 
 /**
@@ -1905,7 +1923,7 @@ function build_page_data(array $gen_data): array {
         'area_of_activity' => [
             'nace_code' => $final_d['nace_code'] ?? '',
             'nace_description' => $final_d['nace_description'] ?? '',
-        ],
+        ] + (isset($final_d['nace_piezime']) ? ['nace_piezime' => $final_d['nace_piezime']] : []),
         'segmentation' => [
             'status' => $status_v,
             'form_group' => $form_group,

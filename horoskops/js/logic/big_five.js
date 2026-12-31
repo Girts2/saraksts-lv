@@ -200,7 +200,7 @@ export function calculateBigFive(profile) {
 
     // ── E: Ekstraversija (Extraversion) ─────────────────────────────────────
     const e_sun   = safeGet(SUN_EXTRA, sunSign);
-    const e_sect  = sect === 'Diena' ? 8 : 4;
+    const e_sect  = sect === 'Diena' ? 8 : sect === 'Nakts' ? 4 : 6;   // nezināms laiks — vidus
     const e_elem  = elemRatio(elems, 'Uguns', 'Koks');
     const e_temp  = lookupTemp(humor, 'extra');
     const e_moon  = safeGet(MOON_EXTRA, moonSign);

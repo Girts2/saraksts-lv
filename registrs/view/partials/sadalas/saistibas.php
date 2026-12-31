@@ -166,7 +166,7 @@ if ($sa_lookup) {
             $st->execute($chunk);
             foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $sa_info[(string)$r['regcode']] = ['name' => (string)$r['name'],
-                    'closed' => in_array((string)($r['closed'] ?? ''), ['L', 'R'], true)];
+                    'closed' => in_array((string)($r['closed'] ?? ''), ['L', 'R'], true) ? (string)$r['closed'] : ''];
             }
         } catch (Throwable $e) {}
         try {
@@ -217,7 +217,7 @@ $sa_short = static function (string $n): string {
 $sa_link = static function (string $reg, string $fallback = '') use ($sa_info, $sa_short): string {
     $name = $sa_info[$reg]['name'] ?? '';
     if ($name === '') return h($fallback !== '' ? $sa_short($fallback) : ($reg !== '' ? 'reģ. Nr. ' . $reg : ''));
-    $liq = !empty($sa_info[$reg]['closed']) ? ' <span class="sa-muted">(likvidēts)</span>' : '';
+    $liq = ['L' => ' <span class="sa-muted">(likvidēts)</span>', 'R' => ' <span class="sa-muted">(reorganizēts)</span>'][$sa_info[$reg]['closed'] ?? ''] ?? '';
     if (!preg_match('/^\d{11}$/', $reg)) return h($sa_short($name)) . $liq;
     return '<a href="/' . h($reg) . '">' . h($sa_short($name)) . '</a>' . $liq;
 };

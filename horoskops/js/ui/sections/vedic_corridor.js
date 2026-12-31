@@ -1,3 +1,4 @@
+import { lokalaisDatums } from '../../logic/lokalais_datums.js?v=1';
 import { getTithiData } from '../../vedic_kp.js?v=10';
 
 export function renderVedicCorridor(profile, nowMs) {
@@ -876,7 +877,7 @@ export function renderVedicCorridor(profile, nowMs) {
                             <div class="slider-container" style="width: 100%; box-sizing: border-box; flex-wrap: wrap;">
                                 <div style="display: flex; gap: 15px; align-items: center; justify-content: flex-start; width: 100%; border-bottom: 1px solid var(--glass-border); padding-bottom: 10px; margin-bottom: 5px;">
                                     <label>Datums:</label>
-                                    <input type="date" id="map-date-picker" class="input-control" value="${new Date().toISOString().split('T')[0]}" style="padding: 0.4rem; font-size: 0.9rem; flex-grow:0; min-width: 150px;">
+                                    <input type="date" id="map-date-picker" class="input-control" value="${lokalaisDatums()}" style="padding: 0.4rem; font-size: 0.9rem; flex-grow:0; min-width: 150px;">
                                 </div>
                                 <div style="display: flex; width: 100%; align-items: center; gap: 15px;">
                                     <label>Laiks (St/Min):</label>

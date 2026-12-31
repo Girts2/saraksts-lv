@@ -500,7 +500,7 @@ function build_iepirkumi_table(PDO $pdo, ?callable $log = null): int {
         FROM (SELECT DISTINCT ch, win FROM eis_v WHERE win <> '') w
         JOIN eis_last l ON l.ch = w.ch
         JOIN eis_ch  c ON c.ch = w.ch
-        WHERE w.win IN (SELECT regcode FROM register)");
+        WHERE w.win IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
     $pdo->exec('CREATE INDEX iepirkumi_regcode ON iepirkumi(regcode)');
     $n = (int)$pdo->query('SELECT COUNT(*) FROM iepirkumi')->fetchColumn();
 
@@ -681,7 +681,7 @@ function build_es_fondi_table(PDO $pdo, ?callable $log = null): int {
         SELECT p.sregno, 'sanemejs', p.periods, p.pnr, p.pnos, p.pasakums, p.fonds, p.iestade,
                p.statuss, p.sakums, p.beigas, p.izmaksas, p.es_fin, m.izmaksats, '', NULL, '', ''
         FROM esf_proj p LEFT JOIN esf_maks m ON m.pnr = p.pnr
-        WHERE p.sregno IN (SELECT regcode FROM register)");
+        WHERE p.sregno IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
 
     $psel = [];
     foreach ($esosie as $p => $c) {
@@ -694,7 +694,7 @@ function build_es_fondi_table(PDO $pdo, ?callable $log = null): int {
                    p.statuss, p.sakums, p.beigas, NULL, NULL, NULL, p.snos, NULL, '', ''
             FROM (SELECT DISTINCT pnr, rn FROM (" . implode(' UNION ALL ', $psel) . ")) x
             JOIN esf_proj p ON p.pnr = x.pnr
-            WHERE x.rn IN (SELECT regcode FROM register)");
+            WHERE x.rn IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
     }
 
     $lsel = [];
@@ -721,7 +721,7 @@ function build_es_fondi_table(PDO $pdo, ?callable $log = null): int {
                    p.statuss, p.sakums, p.beigas, NULL, NULL, NULL, p.snos, x.summa, x.veids, x.dat
             FROM (" . implode(' UNION ALL ', $lsel) . ") x
             JOIN esf_proj p ON p.pnr = x.pnr
-            WHERE x.rn IN (SELECT regcode FROM register)");
+            WHERE x.rn IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
     }
 
     // PROJEKTA NOSAUKUMA SKRUBIS (audits 2026-08-19, kritisks atradums).
@@ -859,7 +859,7 @@ function build_ptac_table(PDO $pdo, ?callable $log = null): int {
         "CASE WHEN TRIM(IFNULL($c,'')) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
               THEN TRIM($c) ELSE '' END";
     $t = static fn(string $c): string => "TRIM(IFNULL($c,''))";
-    $reg = "TRIM(IFNULL(\"Komersanta reģistrācijas numurs\",'')) IN (SELECT regcode FROM register)";
+    $reg = "TRIM(IFNULL(\"Komersanta reģistrācijas numurs\",'')) IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)";
 
     if ($ir('ptac_kreditetaji')) {
         $pdo->exec("INSERT INTO ptac SELECT {$t('"Komersanta reģistrācijas numurs"')}, 'kredits',
@@ -914,7 +914,7 @@ function build_ptac_table(PDO $pdo, ?callable $log = null): int {
             '', '', {$d('"Publicēšanas datums"')}, {$d('"Izslēgšanas datums"')}, '', '',
             '', NULL, {$t('"Strīdu risināšanas veids"')}
             FROM ptac_stridu_risinataji
-            WHERE {$t('"Reģistrācijas numurs"')} IN (SELECT regcode FROM register)");
+            WHERE {$t('"Reģistrācijas numurs"')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
     }
 
     // Avotā (melnais saraksts) viens lēmums mēdz būt ierakstīts divreiz burtiski
@@ -958,6 +958,10 @@ function build_ptac_table(PDO $pdo, ?callable $log = null): int {
  *
  * FAIL-CLOSED: ja pēc filtra kādā tabulā paliek rinda ar subjektu ārpus register,
  * būve krīt.
+ *
+ * FILTRS = SARGS: register ir arī vecie 9 ciparu numuri, bet vietnē ir tikai 11 ciparu lapas, un sargs prasa
+ * 11. Kamēr filtrs 9 ciparus pieņēma, viena APUS rinda ar vecu numuru 22.–31.12.2026 apturēja visas nakts
+ * būves. Tāpēc filtri visā failā ir «… FROM register WHERE LENGTH(regcode) = 11».
  */
 function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
     $ir = static function (string $t) use ($pdo): bool {
@@ -1007,14 +1011,14 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
                     + IFNULL({$num('Kopejais_sniegto_arhitekturas_un_inzeniertehnisko_pakalpojumu_apjoms_arpus_latvijas_eur')},0),
                 CAST(NULLIF({$t('Kopa_buvnieciba_nodarbinato_skaits')},'') AS INTEGER),
                 {$iso('Datu_iesniegsanas_datums')}, '', {$t('Registracijas_numurs_registra')}
-                FROM bis_darbiba WHERE {$t('Registracijas_numurs_mitnes_valsti')} IN (SELECT regcode FROM register)");
+                FROM bis_darbiba WHERE {$t('Registracijas_numurs_mitnes_valsti')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'bis_darbiba';
         }
         if ($ir('bis_statusi')) {
             $pdo->exec("INSERT INTO bis SELECT {$t('Registracijas_numurs_mitnes_valsti')}, 'statuss',
                 '', NULL, NULL, NULL, NULL, {$iso('Statusa_uzstadisanas_datums')},
                 {$t('Statuss')}, {$t('Registracijas_numurs_registra')}
-                FROM bis_statusi WHERE {$t('Registracijas_numurs_mitnes_valsti')} IN (SELECT regcode FROM register)");
+                FROM bis_statusi WHERE {$t('Registracijas_numurs_mitnes_valsti')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'bis_statusi';
         }
         // BIS avots burtiski atkārto rindas (3 459 'statuss' + 47 'darbiba' dublikāti,
@@ -1052,14 +1056,14 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
                 {$t('Atlaujas_numurs')}, {$t('Statuss')}, {$iso('Atlaujas_izsniegsanas_datums')},
                 {$iso('Atlaujas_deriguma_termins')}, {$iso('Apturesanas_datums')},
                 {$t('Iekartas_nosaukums')}, {$t('Piesarnojoso_darbibas_veids')}
-                FROM vvd_ab WHERE {$t('Operatora_registracijas_numurs')} IN (SELECT regcode FROM register)");
+                FROM vvd_ab WHERE {$t('Operatora_registracijas_numurs')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vvd_ab';
         }
         if ($ir('vvd_c')) {
             $pdo->exec("INSERT INTO vide SELECT {$t('Operatora_registracijas_numurs')}, 'c',
                 {$t('Registracijas_numurs')}, {$t('Statuss')}, {$iso('Registracijas_datums')}, '', '',
                 {$t('Iekartas_nosaukums')}, {$t('Piesarnojoso_darbibas_veids')}
-                FROM vvd_c WHERE {$t('Operatora_registracijas_numurs')} IN (SELECT regcode FROM register)");
+                FROM vvd_c WHERE {$t('Operatora_registracijas_numurs')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vvd_c';
         }
         if ($ir('vvd_atkritumi')) {
@@ -1075,14 +1079,14 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
                      CASE WHEN {$t('Skirosana_un_uzglabasana')} = 'Jā' THEN 'šķirošana, ' ELSE '' END ||
                      CASE WHEN {$t('Uzglabasana')} = 'Jā' THEN 'uzglabāšana, ' ELSE '' END ||
                      CASE WHEN {$t('Atraksana')} = 'Jā' THEN 'atrakšana, ' ELSE '' END, ', ')
-                FROM vvd_atkritumi WHERE {$t('Atkritumu_apsaimniekotaja_registracijas_nr')} IN (SELECT regcode FROM register)");
+                FROM vvd_atkritumi WHERE {$t('Atkritumu_apsaimniekotaja_registracijas_nr')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vvd_atkritumi';
         }
         if ($ir('vvd_udens')) {
             $pdo->exec("INSERT INTO vide SELECT {$t('"Operatora reģistrācijas numurs"')}, 'udens',
                 {$t('"Atļaujas numurs"')}, {$t('Statuss')}, {$iso('"Atļauja derīga no"')},
                 {$iso('"Derīga līdz"')}, '', '', {$t('"Paredzētās darbības raksturojums"')}
-                FROM vvd_udens WHERE {$t('"Operatora reģistrācijas numurs"')} IN (SELECT regcode FROM register)");
+                FROM vvd_udens WHERE {$t('"Operatora reģistrācijas numurs"')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vvd_udens';
         }
         if ($ir('vvd_zemes_dzilas')) {
@@ -1090,7 +1094,7 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
                 {$t('Licences_numurs')}, {$t('Statuss')}, {$iso('Licence_deriga_no')},
                 {$iso('Licence_deriga_lidz')}, {$iso('Licences_atcelsanas_datums')}, '',
                 {$t('Zemes_dzilu_izmantosanas_veids')}
-                FROM vvd_zemes_dzilas WHERE {$t('Zemes_dzilu_izmantotaja_registracijas_nr')} IN (SELECT regcode FROM register)");
+                FROM vvd_zemes_dzilas WHERE {$t('Zemes_dzilu_izmantotaja_registracijas_nr')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vvd_zemes_dzilas';
         }
         $pdo->exec('CREATE INDEX vide_regcode ON vide(regcode)');
@@ -1145,7 +1149,7 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
             $pdo->exec("INSERT INTO atkritumi SELECT {$t($k_reg)}, {$t($k_gads)}, {$t($k_nos)}, {$t($k_kl)},
                 {$t_num($k_rad)}, {$t_num($k_par)}, {$t_num($k_apg)}, {$t_num($k_nod)},
                 {$t_num($k_nap)}, {$t_num($k_izp)}, {$t_num($k_iza)}, {$t_num($k_uzk)}
-                FROM \"$tab\" WHERE {$t($k_reg)} IN (SELECT regcode FROM register)");
+                FROM \"$tab\" WHERE {$t($k_reg)} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = $tab;
         }
         $pdo->exec('CREATE INDEX atkritumi_regcode ON atkritumi(regcode)');
@@ -1163,7 +1167,7 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
         $pdo->exec("INSERT INTO zva SELECT {$t('reg_num')}, {$t('object_type_txt')}, {$t('lic_code')},
             CASE WHEN {$t('suspended')} = '1' THEN 'Apturēta' ELSE 'Spēkā' END,
             {$iso('valid_from')}, {$iso('valid_to')}, {$t('object_name')}
-            FROM zva_fdu WHERE {$t('reg_num')} IN (SELECT regcode FROM register)");
+            FROM zva_fdu WHERE {$t('reg_num')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
         $pdo->exec('CREATE INDEX zva_regcode ON zva(regcode)');
         $jel[] = 'zva_fdu';
         $kopa += (int)$pdo->query('SELECT COUNT(*) FROM zva')->fetchColumn();
@@ -1184,7 +1188,7 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
         if ($ir('slo_registrs')) {
             $pdo->exec("INSERT INTO vid_statusi SELECT {$t('Registracijas_kods')}, 'slo',
                 {$t('Statuss')}, {$lv('Speka_no')}, {$lv('Speka_lidz')}, {$t('Darbibas_jomas_nosaukums')}
-                FROM slo_registrs WHERE {$t('Registracijas_kods')} IN (SELECT regcode FROM register)");
+                FROM slo_registrs WHERE {$t('Registracijas_kods')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'slo_registrs';
         }
         if ($ir('vid_minalgas')) {
@@ -1192,14 +1196,14 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
             $mk = "TRIM(REPLACE(IFNULL(Darba_deveja_reg_kods_vai_personas_koda_otra_dala,''), '''', ''))";
             $pdo->exec("INSERT INTO vid_statusi SELECT $mk, 'minalga', '',
                 {$lv('Periods_no')}, {$lv('Periods_lidz')}, ''
-                FROM vid_minalgas WHERE $mk IN (SELECT regcode FROM register)");
+                FROM vid_minalgas WHERE $mk IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vid_minalgas';
         }
         if ($ir('vid_pvn_grupas')) {
             $pdo->exec("INSERT INTO vid_statusi SELECT {$t('Dalibnieka_NMR_kods')}, 'pvn_grupa',
                 CASE WHEN {$t('PVN_grupas_galvenais_uznemums')} = 'Ir' THEN 'Galvenais uzņēmums' ELSE 'Dalībnieks' END,
                 '', '', {$t('PVN_grupas_nosaukums')}
-                FROM vid_pvn_grupas WHERE {$t('Dalibnieka_NMR_kods')} IN (SELECT regcode FROM register)");
+                FROM vid_pvn_grupas WHERE {$t('Dalibnieka_NMR_kods')} IN (SELECT regcode FROM register WHERE LENGTH(regcode) = 11)");
             $jel[] = 'vid_pvn_grupas';
         }
         $pdo->exec('CREATE INDEX vid_statusi_regcode ON vid_statusi(regcode)');
@@ -1225,6 +1229,32 @@ function build_papildu_tabulas(PDO $pdo, ?callable $log = null): int {
         $log('      + papildu reģistri: ' . implode(', ', $apr));
     }
     return $kopa;
+}
+
+/**
+ * Daļa avotu nosaukumus dod ar HTML entītijām («LMT Retail &amp; Logistics», «P&amp;A infrastruktūra»), un lapā,
+ * kas tekstu pati eskeipo, bija redzams burtiski «&amp;» (audits 2026-12-31: ~1,7 tūkst. rindu). Atkodē tikai & un
+ * pēdiņas; &lt; / &gt; apzināti neaiztiek. Kolonnas, kuru nav, izlaiž.
+ */
+const HTML_ENTITIJU_KOLONNAS = [
+    'area_of_activity' => ['name', 'area_of_activity'],
+    'pdb_nm_komersantu_samaksato_nodoklu_kopsumas_odata' => ['Nosaukums'],
+    'pdb_samaksato_nodoklu_kopsummas_cet' => ['Nosaukums'],
+    'es_fondi' => ['projekta_nosaukums', 'pasakums', 'sanemejs'],
+];
+
+function fix_html_entitijas(PDO $pdo, ?callable $log = null): int {
+    $n = 0;
+    foreach (HTML_ENTITIJU_KOLONNAS as $t => $kol) {
+        $ir = $pdo->query('PRAGMA table_info(' . $pdo->quote($t) . ')')->fetchAll(PDO::FETCH_COLUMN, 1);
+        foreach (array_intersect($kol, $ir) as $c) {
+            $n += (int)$pdo->exec("UPDATE \"$t\" SET \"$c\" = REPLACE(REPLACE(REPLACE(REPLACE(\"$c\",
+                    '&quot;', '\"'), '&#39;', ''''), '&AMP;', '&'), '&amp;', '&')
+                WHERE \"$c\" LIKE '%&amp;%' OR \"$c\" LIKE '%&quot;%' OR \"$c\" LIKE '%&#39;%'");
+        }
+    }
+    if ($log && $n) $log("      + HTML entītijas atkodētas $n laukos");
+    return $n;
 }
 
 /**
@@ -1292,6 +1322,7 @@ function convert_all_csvs(string $csv_dir, string $db_path, ?callable $log = nul
     try {
         fix_rounding_flags($pdo, $log);
         fix_apostrofu_kodus($pdo, $log);
+        fix_html_entitijas($pdo, $log);
     } catch (Throwable $e) {
         if ($log) $log("      ! Vienību karogu pārbaudes kļūda: " . $e->getMessage());
     }

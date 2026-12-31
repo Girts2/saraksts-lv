@@ -40,6 +40,7 @@ const EXCLUDE_DIRS = [
     'sitemap/',             // ģenerē būve
     'lejupielade/',         // pati lejupielādes mape (citādi ZIP saturētu sevi)
     'konkursi/db/',         // tenders.db + rezerves kopijas (ģenerē sinhronizācija)
+    'granti/vestules/',     // vēstuļu melnraksti iestādēm — nav publicējami (htaccess tos liedz, bet pakotnē bija; audits 2026-12-31)
     'granti/db/',           // granti.sqlite + tulkojumu kešs — būvē serveris pats
     'granti/data/cache/',   // ES bulk fails (~124 MB) un topicDetails kešs — lejupielādējams
     'konkursi/data/tmp/',   // sinhronizācijas sīkdatņu burkas u.c. izpildlaika stāvoklis
@@ -93,6 +94,7 @@ const EXCLUDE_FILES = [
     'registrs/lib/izslegtie_saraksts.php',       // izņemto profilu saraksts — informācija par tiem
                                                  // uzņēmumiem; bez faila izslegtie.php dod tukšu sarakstu
     'registrs/lib/sleptie_brivteksti_saraksts.php', // kur ir personu veselības dati (gdpr_scrub.php)
+    'registrs/lib/sleptas_adreses_saraksts.php', // uzņēmumi, kuru juridiskā adrese ir dzīvesvieta (sleptas_adreses.php)
     '.DS_Store',
 
     // MAPES precīzs sakritums (filtrs mapēm padod 'ceļš/'): docroot `iespeja/` ir

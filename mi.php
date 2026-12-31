@@ -97,6 +97,7 @@ if (file_exists($esc_lock_file)) {
 }
 
 $email_sent = false;
+$email_kluda = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test_email'])) {
     $to = "admin@example.com";
     $subject = "TESTS: AI API Satiksme & Drošība (" . date('H:i') . ")";
@@ -117,8 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test_email'])) {
     $headers = "From: info@example.com\r\n";
     $headers .= "Content-Type: text/plain; charset=UTF-8\r\n";
 
-    @mail($to, $subject, $msg, $headers);
-    $email_sent = true;
+    // -f: aploksnes sūtītājs saraksts.lv domēnā, citādi DMARC fail (sk. iznemsana.php).
+    // Rezultāts = mail() atbilde (agrāk «nosūtīts» rādījās vienmēr).
+    $email_sent = @mail($to, $subject, $msg, $headers, '-finfo@example.com');
+    $email_kluda = !$email_sent;
 }
 
 // Sakārtojam dilstošā secībā (jaunākie augšā)
@@ -292,6 +295,10 @@ if ($count_10m >= $limit_max) $gauge_color = '#e74c3c'; // Sarkans
         <?php if($email_sent): ?>
         <div style="background: rgba(46, 204, 113, 0.1); border: 1px solid #2ecc71; color: #2ecc71; padding: 15px; border-radius: 8px; margin-bottom: 30px; font-weight: 600;">
             ✅ Testa e-pasts veiksmīgi sagatavots un nosūtīts uz <strong>admin@example.com</strong>! Lūdzu pārbaudi savu e-pastkastīti.
+        </div>
+        <?php elseif($email_kluda): ?>
+        <div style="background: rgba(231, 76, 60, 0.1); border: 1px solid #e74c3c; color: #e74c3c; padding: 15px; border-radius: 8px; margin-bottom: 30px; font-weight: 600;">
+            ❌ Testa e-pastu neizdevās nodot sūtīšanai (mail() atgrieza false).
         </div>
         <?php endif; ?>
 

@@ -7,9 +7,9 @@
 // personalizēti (tranzīts pret dzimšanas karti).
 // ════════════════════════════════════════════════════════════════════════════
 import { getJulianDay, getAstronomicalData } from '../core_astro.js?v=9';
-import { setupAutocomplete } from './autocomplete.js?v=9';
+import { setupAutocomplete } from './autocomplete.js?v=10';
 import { buildDayConsensus } from '../logic/weekly_consensus.js?v=11';
-import { buildElectionalWindows, buildBusinessCalendar, clearElectionalCache, weekdayLV, fmtDateLV, fmtHour } from '../logic/electional.js?v=8';
+import { buildElectionalWindows, buildBusinessCalendar, clearElectionalCache, weekdayLV, fmtDateLV, fmtHour } from '../logic/electional.js?v=9';
 import { swisseph } from '../../swisseph/dist/swisseph-browser.js?v=2.4';
 
 // ── Konstantes ───────────────────────────────────────────────────────────────
@@ -844,16 +844,10 @@ function redraw() {
             lat = bi.lat ?? 56.9496;
             lon = bi.lon ?? 24.1052;
             tz  = bi.timezone ?? 'Europe/Riga';
-            const timeStr = bi.time || '12:00';
-            if (window.moment) {
-                try {
-                    eff = window.moment.tz(`${bi.date} ${timeStr}`, "YYYY-MM-DD HH:mm", tz).toDate();
-                } catch(e) {
-                    eff = new Date(`${bi.date}T${timeStr}`);
-                }
-            } else {
-                eff = new Date(`${bi.date}T${timeStr}`);
-            }
+            // Dzimšanas brīdis no Jūlija dienas: bi.time ir UTC, un, nolasīts kā vietējais, karti nobīdīja par visu laika
+            // joslas starpību (Tokijā 10:30 dzimušam rādīja 01:30).
+            eff = Number.isFinite(bi.jd) ? new Date(Math.round((bi.jd - 2440587.5) * 1440) * 60000)
+                                         : new Date(`${bi.date}T${bi.time || '12:00'}:00Z`);
         }
     }
 
@@ -2170,7 +2164,8 @@ export function initSkyChart(profile) {
     const src = document.getElementById('ui-current-location');
     const locEl = document.getElementById('karte-loc');
     if (src && locEl) {
-        locEl.value = src.value;
+        // Ar roku mainīts teksts bez izvēles no saraksta koordinātu nedod — tad nosaukums un vieta abi ir Rīga.
+        locEl.value = src.getAttribute('data-lat') ? src.value : 'Rīga, Latvija';
         locEl.setAttribute('data-lat', src.getAttribute('data-lat') || '56.9496');
         locEl.setAttribute('data-lon', src.getAttribute('data-lon') || '24.1052');
         locEl.setAttribute('data-timezone', src.getAttribute('data-timezone') || 'Europe/Riga');
@@ -2184,7 +2179,7 @@ export function initSkyChart(profile) {
         nowD = m.format('YYYY-MM-DD'); nowT = m.format('HH:mm');
     } else {
         const n = new Date();
-        nowD = n.toISOString().split('T')[0];
+        nowD = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;   // lokālais, kā laiks zemāk
         nowT = String(n.getHours()).padStart(2,'0') + ':' + String(n.getMinutes()).padStart(2,'0');
     }
     document.getElementById('karte-date').value = nowD;

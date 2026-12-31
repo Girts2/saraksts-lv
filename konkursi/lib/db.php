@@ -238,6 +238,22 @@ END;
 SQL;
 
 /** Atver DB (izveido failu + shēmu, ja vēl nav). */
+/**
+ * fetchColumn() te vienmēr nolasa VIENU vērtību, un pēc tās vaicājumu aizver. Neaizvērts SELECT WAL režīmā notur vecu
+ * momentuzņēmumu; ja cits strādnieks pa to laiku kaut ko ieraksta, mūsu nākamā rakstīšana krīt uzreiz ar «database is
+ * locked» (SQLITE_BUSY_SNAPSHOT — busy_timeout un posma atkārtojums nepalīdz). Tā 25.–31.12.2026 katru nakti krita 4–7
+ * avoti (comdia, bosa, montenegro, placsp, tenderned, rhr, seap, etenders). Ciklu «while (fetchColumn())» kodā nav;
+ * vairākām vērtībām lieto fetchAll(PDO::FETCH_COLUMN).
+ */
+class KsStatement extends PDOStatement {
+    protected function __construct() {}
+    public function fetchColumn(int $column = 0): mixed {
+        $v = parent::fetchColumn($column);
+        $this->closeCursor();
+        return $v;
+    }
+}
+
 function konkursi_db(): PDO {
     static $pdo = null;
     if ($pdo instanceof PDO) return $pdo;
@@ -249,6 +265,7 @@ function konkursi_db(): PDO {
     $pdo = new PDO('sqlite:' . $path, null, null, [
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_STATEMENT_CLASS    => [KsStatement::class, []],
     ]);
     $pdo->exec('PRAGMA busy_timeout=8000');
     if ($isNew) {
@@ -414,12 +431,14 @@ function konkursi_fts_stem(string $t): string {
 
 /** Lietotāja meklēšanas frāze → droša FTS5 MATCH virkne ("celms"* UN "celms"*).
  *  1 rakstzīmes termi tiek izlaisti: tiem nav prefiksu indeksa (prefix='2 3'),
- *  un galvenajā indeksā tie apvienotu simtiem tūkstošu termu sarakstus. */
+ *  un galvenajā indeksā tie apvienotu simtiem tūkstošu termu sarakstus.
+ *  Dala arī pie pieturzīmēm, kā to dara indeksa tokenizators: "wi-fi"* FTS5 saprot kā FRĀZI, ko detail='none' indekss
+ *  neatļauj, un meklējumi «wi-fi», «A/S», «2026/12», «e-veselība» atgrieza HTTP 500 (audits 2026-12-31). */
 function konkursi_fts_query(string $q): string {
-    $terms = preg_split('/\s+/u', trim($q), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $terms = preg_split('/[^\p{L}\p{N}\p{M}]+/u', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $parts = [];
     foreach (array_slice($terms, 0, 8) as $t) {
-        $t = konkursi_fts_stem(str_replace('"', '', $t));
+        $t = konkursi_fts_stem($t);
         if (mb_strlen($t, 'UTF-8') < 2) continue;
         $parts[] = '"' . $t . '"*';
     }

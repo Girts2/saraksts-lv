@@ -267,6 +267,8 @@ function scrub_iepirkumi(array $rows): array {
         foreach (IEPIRKUMI_PUBLIC_COLS as $c) {
             if (array_key_exists($c, $r)) $tirs[$c] = $r[$c];
         }
+        // Arī iepirkuma nosaukumā mēdz būt ārsta vārds (audits 2026-12-31).
+        if (is_string($tirs['iep_nosaukums'] ?? null)) $tirs['iep_nosaukums'] = scrub_projekta_nosaukums($tirs['iep_nosaukums']);
         if ($tirs !== []) $out[] = $tirs;
     }
     return $out;
@@ -301,7 +303,7 @@ function scrub_projekta_nosaukums(string $t): string {
     // tā saloka arī Ģ↔ģ (stripos to nedarīja — "Ģimenes ārstes..." gāja cauri neskarts,
     // audits 2026-08-20). Personvārdu šabloni PALIEK reģistrjutīgi, citādi divi parasti
     // mazo burtu vārdi ("prakses modernizācija") arī izskatītos pēc persona pāra.
-    $marker = '(?i:(?:ģimenes\\s+)?(?:ārst' . $c_ . '*|doktorāt' . $c_ . '*|feldšer' . $c_ . '*|vecmāt' . $c_ . '*))';
+    $marker = '(?i:(?:ģimenes\\s+)?(?:(?<!p)ārst' . $c_ . '*|doktorāt' . $c_ . '*|feldšer' . $c_ . '*|vecmāt' . $c_ . '*))';
     if (!preg_match('/' . $marker . '/u', $t)) return $t;
     $sakotnejais = $t;
     $vards = $C . $c_ . '{2,}';
@@ -319,8 +321,11 @@ function scrub_projekta_nosaukums(string $t): string {
     $kede = '(?:\s*(?:un|,)\s*' . $persona . ')*';
     // (a) persona (vai personu ķēde) PIRMS marķiera.
     // aiz ķēdes drīkst palikt arī saiklis: "A.Kauliņas un ⟨ārsta praksēs⟩".
-    $t = preg_replace('/' . $sak . $persona . $kede . '(?:\s*(?:un|,|[\-–—]))*\s*(?=' . $marker . ')/u',
+    $t = preg_replace('/' . $sak . $persona . $kede . '(?:\s*(?:un|,|[\-–—]))*\s*(?=(?:jaun' . $c_ . '+\s+)?' . $marker . ')/u',
         '$1', $t) ?? $t;
+    // (a2) persona PĒDIŅĀS pirms marķiera: “Vārda Uzvārdes” ģimenes ārsta praksē. Aiz SIA/AS pēdiņās ir firmas
+    // nosaukums (SIA "Vija Med") — to neaiztiek.
+    $t = preg_replace('/(?<!(?i:sia)\s)(?<!(?i:as)\s)["“„”«]' . $persona . '["”“»]\s*(?=(?:jaun' . $c_ . '+\s+)?' . $marker . ')/u', '', $t) ?? $t;
     // (b) persona (vai personu ķēde) PĒC marķiera.
     $t = preg_replace('/(' . $marker . ')(\s*[,\-–—]?\s*)' . $persona . $kede . '/u',
         '$1$2', $t) ?? $t;
@@ -566,7 +571,9 @@ function scrub_vid_algu_nodokli(array $rows, string $iin_k, string $vsaoi_k,
         $algu = $sk($r[$iin_k] ?? null) + $sk($r[$vsaoi_k] ?? null);
         $kops = $sk($r[$kops_k] ?? null);
         if ($kops > 0 && $algu >= 0.5 * $kops && array_key_exists($kops_k, $r)) $rows[$i][$kops_k] = '***';
-        foreach ([$iin_k, $vsaoi_k] as $k) {
+        // Arī PVN: kopsumma − PVN iemaksa + PVN atmaksa ≈ IIN + VSAOI, un no /{regnr}.json to varēja izrēķināt 41 tūkst.
+        // ceturkšņos ar kļūdu < 5 % (audits 2026-12-31).
+        foreach ([$iin_k, $vsaoi_k, 'Taja_skaita_PVN_iemaksa', 'Taja_skaita_PVN_atmaksa'] as $k) {
             if (array_key_exists($k, $r) && $r[$k] !== null && trim((string)$r[$k]) !== '') $rows[$i][$k] = '***';
         }
     }

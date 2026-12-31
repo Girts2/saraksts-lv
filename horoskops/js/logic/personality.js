@@ -1,7 +1,7 @@
 // ── PERSONĪBAS MATRICA ────────────────────────────────────────────────────────
 // 73 dimensijas / 21 kategorija. Katrs faktors: 1–10. Normalizācija → 0–100%.
 
-import { calculateBigFive } from './big_five.js?v=2';
+import { calculateBigFive } from './big_five.js?v=3';
 
 // Maiju tonis → atvērtība/radošums (arī izmantota big_five.js)
 const TONE_OPEN = {1:5,2:7,3:7,4:3,5:6,6:6,7:8,8:3,9:6,10:6,11:8,12:8,13:6};

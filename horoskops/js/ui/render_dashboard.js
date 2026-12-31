@@ -1,3 +1,4 @@
+import { lokalaisDatums } from '../logic/lokalais_datums.js?v=1';
 import { renderVisualShot } from './sections/visual_shot.js?v=28';
 // Pārcelti no cilnes 'x' (q1) — atbild uz "KAS", dzīvo cilnē 'Profils'
 import { renderLeadershipPanel, renderPersonalityMatrix, renderBipolarProfile } from './tabs/profile_panels.js?v=19';
@@ -24,10 +25,10 @@ import { renderTabExperiment } from './tabs/tab_experiment.js?v=44';
 // 'Prognoze' (t4) saliek finest→broadest render_dashboard'ā no atsevišķiem gabaliem:
 //   koridors (bios/kalendārs/explorer/radars/lielie cikli) + q4 (7 dienas + ilgtermiņš).
 // Cilnes pašā augšā — 'Dienas' izpildošais panelis (ŠODIENAS biznesa pārskats).
-import { renderDayBusinessPanel } from './sections/day_business_view.js?v=9';
-import { renderVedicCorridor } from './sections/vedic_corridor.js?v=14';
+import { renderDayBusinessPanel } from './sections/day_business_view.js?v=10';
+import { renderVedicCorridor } from './sections/vedic_corridor.js?v=15';
 import { renderLongTermPanels } from './tabs/tab_q4_future.js?v=19';
-import { renderTabQ5Relate }   from './tabs/tab_q5_relate.js?v=35';
+import { renderTabQ5Relate }   from './tabs/tab_q5_relate.js?v=36';
 import { renderArudhaCard, renderMidpointsCard, renderShadowCard }  from './tabs/tab_y_insights.js?v=32';
 
 import { confidenceBadge }  from './components/confidence.js?v=2';
@@ -234,7 +235,7 @@ export function renderDashboard(profile, displayDate, displayLoc, displayCurLoc,
     const corr    = (corridor && !corridor.error) ? corridor : {};
     const corrErr = corridor?.error ? `<div style="color:red;padding:1rem"><b>Koridora kļūda:</b> ${corridor.error}</div>` : '';
     // Radars sakļauts → pie atvēršanas pārbūvē Leaflet karti (citādi tā inicializējas 0px izmērā).
-    const radarToggle = ` ontoggle="if(this.open){setTimeout(()=>window.initAstroMap&&window.initAstroMap(new Date().toISOString().split('T')[0]),60);}"`;
+    const radarToggle = ` ontoggle="if(this.open){setTimeout(()=>window.initAstroMap&&window.initAstroMap('${lokalaisDatums()}'),60);}"`;
 
     // NB: prognozeHero ("No tuvākajām stundām…") NOŅEMTS 2026-07-08 pēc lietotāja lūguma —
     // 'Dienas · biznesa pārskats' jau ir cilnes izpildošais augšgals.
@@ -349,7 +350,7 @@ function setupTopTabs() {
                 try {
                     const li2 = document.getElementById('ui-location-2');
                     const ld2 = document.getElementById('autocomplete-list-2');
-                    if (li2 && ld2) import('./autocomplete.js?v=9').then(m => m.setupAutocomplete(li2, ld2));
+                    if (li2 && ld2) import('./autocomplete.js?v=10').then(m => m.setupAutocomplete(li2, ld2));
                     if (window._setupPartnerUtcHint) window._setupPartnerUtcHint();
                 } catch (e) { console.error('[TOPNAV] partnera init kļūda:', e); }
             }, 60);

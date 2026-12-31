@@ -33,8 +33,8 @@ function bzp_parse_item(array $it, string $category): ?array {
     $mainCpv = null;
     if (preg_match('/^(\d{8})/', (string)($it['cpvCode'] ?? ''), $m)) $mainCpv = $m[1];
 
-    [$pubDate] = nord_iso_dt($it['publicationDate'] ?? null);
-    [$dlDate, $dlTime] = nord_iso_dt($it['submittingOffersDate'] ?? null);
+    [$pubDate] = nord_iso_dt($it['publicationDate'] ?? null, 'Europe/Warsaw');
+    [$dlDate, $dlTime] = nord_iso_dt($it['submittingOffersDate'] ?? null, 'Europe/Warsaw');
 
     $nature = match (strtolower((string)($it['orderType'] ?? ''))) {
         'services'              => 'services',

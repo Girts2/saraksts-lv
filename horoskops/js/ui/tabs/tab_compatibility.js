@@ -1,7 +1,7 @@
 // horoskops/js/ui/tabs/tab_compatibility.js
 
 import { calculateCompatibility } from '../../logic/compatibility.js?v=15';
-import { calculateCompatConsensus } from '../../logic/compat_consensus.js?v=7';
+import { calculateCompatConsensus } from '../../logic/compat_consensus.js?v=8';
 import { calculateRelationshipForecast } from '../../logic/relationship_forecast.js?v=7';
 import { generateRelationshipGuide } from '../../logic/compatibility_guide.js?v=11';
 import { findCompatibleDates } from '../../logic/compatibility_finder.js?v=19';

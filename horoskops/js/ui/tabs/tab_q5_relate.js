@@ -1,7 +1,7 @@
 // Q5 — "Partneru saderība" — divu cilvēku Vēdiskā Ashta Kuta saderība
 // (Uzticamības & Atbildības audits pārcelts uz cilni 'Profils' — render_dashboard.js)
 
-import { renderTabCompatibility } from './tab_compatibility.js?v=56';
+import { renderTabCompatibility } from './tab_compatibility.js?v=57';
 
 export function renderTabQ5Relate(profile, profile2) {
     const compatHtml = (() => {

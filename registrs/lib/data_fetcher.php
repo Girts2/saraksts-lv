@@ -6,6 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/formatters.php';
 require_once __DIR__ . '/gdpr_scrub.php';
+require_once __DIR__ . '/sleptas_adreses.php';
 
 /**
  * ATVK koda atjaunošana: DB kolonna vēsturiski būvēta kā REAL, un VISI 486 675 ATVK
@@ -53,7 +54,7 @@ function fetch_main_company_data(PDO $conn, string $reg_nr): ?array {
         $stmt = $conn->prepare("SELECT * FROM register WHERE regcode = ?");
         $stmt->execute([$reg_nr]);
         $row = $stmt->fetch();
-        return $row !== false ? fix_register_atvk($row) : null;
+        return $row !== false ? reg_slept_adresi(fix_register_atvk($row)) : null;
     } catch (Throwable $e) {
         return null;
     }
@@ -163,12 +164,14 @@ function fetch_all_data_for_reg_nr(PDO $conn, string $reg_nr, ?array $table_name
                     usort($data, static fn($a, $b) => (int)($b['Taksacijas_gads'] ?? 0) <=> (int)($a['Taksacijas_gads'] ?? 0));
                     // 1–2 darbiniekiem IIN/VSAOI → '***' (no tiem izrēķina algu) — sk. gdpr_scrub.php.
                     $data = scrub_vid_algu_nodokli($data, 'Taja_skaita_IIN', 'Taja_skaita_VSAOI');
+                    $data = reg_slept_atvk($data, $reg);   // sleptas_adreses.php
                 } elseif ($table_name === 'pdb_samaksato_nodoklu_kopsummas_cet') {
                     // Tas pats ceturkšņiem: vēstures secība ir "kā apvienots", ne laika secība.
                     usort($data, static fn($a, $b) => strcmp((string)($b['Taksacijas_gads_ceturksnis'] ?? ''), (string)($a['Taksacijas_gads_ceturksnis'] ?? '')));
                     $data = scrub_vid_algu_nodokli($data, 'Taja_skaita_IIN_summa', 'Taja_skaita_VSAOI_summa');
                 } elseif ($table_name === 'register') {
-                    $data = array_map('fix_register_atvk', $data);
+                    // reg_slept_adresi: pilnā adrese, ja persona iebildusi (sleptas_adreses.php).
+                    $data = array_map(static fn($r) => reg_slept_adresi(fix_register_atvk($r)), $data);
                 } elseif ($table_name === 'reorganizations') {
                     $data = fix_reorg_codes($data);
                     $data = sort_reorganizations($data);

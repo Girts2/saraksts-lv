@@ -10,7 +10,8 @@
 // palikt indeksā (bez apraksta). Izņemšana no indeksa notiek tikai pēc tam, kad meklētājs lapu pārmeklē.
 declare(strict_types=1);
 
-// Ieraksts: 'regnr' => 'datums; pamats'. Pilnībā izņemtie profili (izslegtie.php) ir noindex arī bez ieraksta šeit.
+// Ieraksts: 'regnr' => 'datums; pamats'. Pilnībā izņemtie profili (izslegtie.php) un uzņēmumi ar
+// slēptu adresi (sleptas_adreses.php) ir noindex arī bez ieraksta šeit.
 const REG_NOINDEX = [
 ];
 
@@ -18,7 +19,8 @@ if (!function_exists('reg_noindex')) {
     /** Vai uzņēmuma lapu nedrīkst indeksēt. Pieņem arī int (masīvu atslēgas ar cipariem PHP kļūst par int). */
     function reg_noindex(string|int $reg): bool {
         require_once __DIR__ . '/izslegtie.php';
-        return isset(REG_NOINDEX[preg_replace('/\D/', '', (string)$reg)]) || reg_izslegts($reg);
+        require_once __DIR__ . '/sleptas_adreses.php';
+        return isset(REG_NOINDEX[preg_replace('/\D/', '', (string)$reg)]) || reg_izslegts($reg) || reg_adrese_slepta($reg);
     }
 }
 

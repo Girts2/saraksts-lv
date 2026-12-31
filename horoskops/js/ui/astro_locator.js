@@ -1,3 +1,4 @@
+import { lokalaisDatums } from '../logic/lokalais_datums.js?v=1';
 // ════════════════════════════════════════════════════════════════════════════
 // ASTROLOĢISKAIS LOKATORS (cilne "Atvaļinājums" — pārcelts no "Karte"/t6 2026-07-05)
 // Personalizēta pasaules karte — parāda, cik "rezonē" katra Zemes vieta ar
@@ -611,7 +612,7 @@ function fmtLvDate(ms) {
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}.`;
 }
 function periodLabel() {
-    const startStr = _state.startDate || new Date().toISOString().split('T')[0];
+    const startStr = _state.startDate || lokalaisDatums();
     const startMs = new Date(startStr + 'T12:00:00').getTime();
     if (_state.mode === 'now') {
         const now = new Date();
@@ -764,7 +765,7 @@ function tooltipText(result) {
 // Maksimālais atvaļinājuma dienu skaits no izvēlētā sākuma datuma līdz Moshier
 // efemerīdas augšējai robežai (3000. gads). Apakšējā robeža — 1 diena.
 function maxCustomDays() {
-    const startStr = _state.startDate || new Date().toISOString().split('T')[0];
+    const startStr = _state.startDate || lokalaisDatums();
     const jdStart = getJulianDay(startStr + 'T12:00:00Z');
     return Math.max(1, Math.floor(EPHEM_MAX_JD - jdStart));
 }
@@ -789,7 +790,7 @@ function buildSampleJds() {
         // "Tagad" = viens mirklis, BET datums ir ritināms ("Sākot no" + ±5g slīdnis):
         // pulksteņa laiks = pašreizējais, diena = izvēlētā. Ja datums = šodiena, tas
         // ir burtiski tagadējais brīdis.
-        const startStr = _state.startDate || new Date().toISOString().split('T')[0];
+        const startStr = _state.startDate || lokalaisDatums();
         const now = new Date();
         const d = new Date(startStr + 'T12:00:00');
         d.setHours(now.getHours(), now.getMinutes(), 0, 0);
@@ -803,7 +804,7 @@ function buildSampleJds() {
         // Paraugu skaits FIKSĒTS (maks. MAX_SAMPLES) — veiktspējai (garš periods → retāka paraugošana).
         count = Math.max(2, Math.min(MAX_SAMPLES, Math.round(days)));
     }
-    const startStr = _state.startDate || new Date().toISOString().split('T')[0];
+    const startStr = _state.startDate || lokalaisDatums();
     const startMs = new Date(startStr + 'T00:00:00Z').getTime();
     const stepMs = (days * 86400000) / count;
     // SIDERĀLĀS FĀZES STRATIFIKĀCIJA (aliasinga labojums): leņķi (ASC/MC) rotē 360°
@@ -1430,7 +1431,7 @@ export function initAstroLocator(profile) {
 
     // Stāvokļa atiestate PIRMS scaffold() — HTML aktīvās pogas (piem. rūtiņu izmērs)
     // tiek renderētas no _state, tāpēc secība ir svarīga atkārtotā init.
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = lokalaisDatums();
     _state.startDate = todayStr;
     _state.mode = 'now';
     _state.customDays = 7;
@@ -1446,7 +1447,7 @@ export function initAstroLocator(profile) {
         _state.mode = mode;
         if (mode === 'now') {
             // "Tagad" = burtiski tagad: laika ritināšana atgriežas 0 pozīcijā ("šodien").
-            _state.startDate = new Date().toISOString().split('T')[0];
+            _state.startDate = lokalaisDatums();
             const dEl = document.getElementById('aloc-date');
             if (dEl) dEl.value = _state.startDate;
             syncYearSliderFromDate();

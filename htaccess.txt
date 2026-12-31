@@ -55,7 +55,7 @@ DirectoryIndex index.php
     RewriteRule ^([0-9]{11})\.json$ company_json.php?reg=$1 [L,QSA]
 
     # Per-NACE SEO lapas: /nozare/47.11 (arī /nozare/A, /nozare/47, /nozare/47.1)
-    RewriteRule ^nozare/([A-Ua-u]|[0-9]{2}(?:\.[0-9]{1,2})?)/?$ nozare_nace.php?kods=$1 [L,QSA]
+    RewriteRule ^nozare/([A-Va-v]|[0-9]{2}(?:\.[0-9]{1,2})?)/?$ nozare_nace.php?kods=$1 [L,QSA]
 
     # Reģionālie TOP (top.php, 2026-08-22): /top/ — Latvijas TOP-100 + 42 teritorijas,
     # /top/{slug} — viena teritorija (riga, talsu-novads …). Kanonisko formu (bez beigu
@@ -99,6 +99,7 @@ RedirectMatch 404 ^/admin_token\.php
 # 2026-11-22 (riska analīze, 7. sadaļa): /error_log (PHP kļūdu žurnāls — iekšēji URL un ceļi; var rasties arī
 # apakšmapēs) un saknes *.md (README.md — iekšējā arhitektūra, slēptā datu paneļa adrese) atdeva 200.
 RedirectMatch 404 (^|/)error_log$
+RedirectMatch 404 (^|/)\.DS_Store$
 RedirectMatch 404 ^/[^/]+\.md$
 # test_tools/ (2026-09-15) — komandrindas testu un mērījumu rīki (granti/: regresijas testi, ievācēja
 # zonde ar desmitiem ārēju tīkla pieprasījumu, marķētā kopa JSON). Izvietošanas filtrs *.php tos aiznes

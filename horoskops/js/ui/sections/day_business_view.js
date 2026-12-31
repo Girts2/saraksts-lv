@@ -15,7 +15,7 @@
 // cikos klusēt, (3) kāpēc (pārliecībai).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { buildBusinessCalendar, fmtHour } from '../../logic/electional.js?v=8';
+import { buildBusinessCalendar, fmtHour } from '../../logic/electional.js?v=9';
 import { buildDayConsensus } from '../../logic/weekly_consensus.js?v=11';
 
 // ── Palīgi (kanoniskā versija sky_chart.js — atkārtoti šeit, lai panelis būtu

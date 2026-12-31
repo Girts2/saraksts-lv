@@ -479,6 +479,8 @@ if (!isset($opts['skip-eu'])) {
     $detalasApstadinatas = false;  // portāls nav sasniedzams — pārējās tēmas šajā būvē nevelk
     foreach ($live as $r) {
         $idf   = (string)$r['identifier'];
+        // Portāls atceltu tēmu pārsauc par «…-CANCELLED», bet statusu atstāj «forthcoming»/«open».
+        if (preg_match('/-CANCEL+ED$/i', $idf)) continue;
         $lc    = strtolower($idf);
         // Identifikators nāk no ĀRĒJA JSON un tiek lietots gan kā keša faila ceļš, gan kā
         // URL segments. Bez šī vārta ieraksts ar "../" izlasītu un pārrakstītu failus ārpus

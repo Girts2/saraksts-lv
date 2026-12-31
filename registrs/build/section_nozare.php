@@ -24,6 +24,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/section_common.php';
 require_once __DIR__ . '/../lib/parskata_izvele.php'; // gada pārskata izvēles likums
 require_once __DIR__ . '/../lib/altman.php';          // Altmana Z'/Z'' kopīgi ar uzņēmuma lapu
+require_once __DIR__ . '/../lib/nace_labojumi.php';     // pārbaudīti NACE koda labojumi
 
 /**
  * pandas to_numeric(errors='coerce') analogs: null, ja nav skaitlis.
@@ -286,7 +287,7 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
     while ($r = $q->fetch(PDO::FETCH_NUM)) {
         $reg = trim((string)$r[0]);
         if ($reg !== $curReg) { $curReg = $reg; $ffillNace = null; $prevEmp = null; $prevNet = null; }
-        $nace = $r[1] === null ? null : trim((string)$r[1]);
+        $nace = $r[1] === null ? null : trim((string)reg_nace_labots($reg, $r[2], $r[1]));
         if ($nace === '?' || $nace === null) $nace = $ffillNace; // '?' -> NaN -> ffill
         else $ffillNace = $nace;
         $gads = (int)(noz_num($r[2]) ?? 0);
@@ -298,7 +299,7 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
         $net = $gross <= 0 ? 0.0
             : ($net70 ? $gross * 0.70 : calculate_net_salary($gross, $gads !== 0 ? $gads : $currentYear)['net_salary']);
         $empChange = ($prevEmp !== null && $prevEmp > 0) ? (($emp - $prevEmp) / $prevEmp) * 100 : null;
-        $salChange = ($prevNet !== null && $prevNet > 0) ? (($net - $prevNet) / $prevNet) * 100 : null;
+        $salChange = ($prevNet !== null && $prevNet > 0 && $net > 0) ? (($net - $prevNet) / $prevNet) * 100 : null;
 
         if (!isset($tax[$reg]) || $gads > $tax[$reg]['gads']) {
             $naceNp = $nace === null ? null : trim(str_replace('.', '', $nace));
@@ -382,6 +383,9 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
         $rounded = strtoupper(trim((string)($r[$COL['rounded']] ?? '')));
         if ($rounded === 'THOUSANDS') $factor = 1000;
         elseif ($rounded === 'MILLIONS') $factor = 1000000;
+        // Kolonnas ir EUR: pirms-2014 pārskatus (jaunākais 228 uzņēmumiem) pārrēķina no latiem (audits 2026-12-31).
+        $lvl = strtoupper(trim((string)$r[$COL['currency']])) === 'LVL';
+        if ($lvl) $factor /= ALTMAN_LVL_EUR;
         $vals = [];
         foreach ($FIN_COLS as $c) {
             $n = noz_num($r[$COL[$c]]);
@@ -389,8 +393,8 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
         }
         // Altmana X2 ≈ pašu kapitāls − pamatkapitāls (vals jau absolūtās vienībās → mērvienība 1).
         $vals['pamatkapitals'] = reg_altman_pk_vieniba($r[$COL['pk_summa']], (string)$r[$COL['pk_valuta']], (string)$r[$COL['pk_no']],
-            (string)$r[$COL['year_ended_on']], trim((string)$r[$COL['currency']]) ?: 'EUR', 1.0);
-        return ['vals' => $vals, 'emp' => (int)(noz_num($r[$COL['employees']]) ?? 0.0)];
+            (string)$r[$COL['year_ended_on']], $lvl ? 'EUR' : (trim((string)$r[$COL['currency']]) ?: 'EUR'), 1.0);
+        return ['vals' => $vals, 'emp' => (int)(noz_num($r[$COL['employees']]) ?? 0.0), 'gads' => (int)$r[$COL['year']]];
     };
     $chg = function (?float $c, ?float $p): ?float {
         if ($p === null || abs($p) <= 0 || $c === null) return null;
@@ -418,7 +422,7 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
             'turnover_change' => $chg($cur['vals']['net_turnover'], $prev['vals']['net_turnover'] ?? null),
             'profit' => $cur['vals']['net_income'], 'prev_profit' => $prev['vals']['net_income'] ?? null,
             'profit_change' => $chg($cur['vals']['net_income'], $prev['vals']['net_income'] ?? null),
-            'emp_fs' => $cur['emp'], 'health' => $health,
+            'emp_fs' => $cur['emp'], 'gads' => $cur['gads'], 'health' => $health,
         ];
     }
     $q = null;
@@ -464,7 +468,23 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
         $avgGross = null; $avgNet = null; $salChange = null; $prevSalOut = null;
         $changePeriod = null; // pret ko ir employees_change/salary_change: 'cet' vai 'gads'
 
-        if ($qd !== null && $qd['q1emp'] > 0) {
+        // Jaunākajā ceturksnī 0 darbinieku. Ja VSAOI tomēr samaksāts, VID skaits kavējas → ņem iepriekšējo ceturksni; ja nav ne
+        // darbinieku, ne VSAOI, uzņēmumā tiešām neviena nav. Agrāk abos gadījumos rādīja vecu gada skaitu (39 tūkst. lieku).
+        $nulle = false;
+        if ($qd !== null && $qd['q1emp'] <= 0) {
+            if (noz_vsaoi_val($qd['q1vsaoi']) > 0) {
+                // Ja arī iepriekšējais skaits ir acīmredzami nepilns (< 1/4 no gada vidējā), lieto gada datus.
+                if ($qd['q2emp'] > 0 && !($t !== null && $t['emp'] >= 4 * $qd['q2emp'])) $qd = ['q1key' => $qd['q2key'], 'q1emp' => $qd['q2emp'], 'q1vsaoi' => $qd['q2vsaoi'],
+                    'q2key' => -1, 'q2emp' => 0.0, 'q2vsaoi' => null];
+            } else {
+                $nulle = true;
+            }
+        }
+
+        if ($nulle) {
+            $prevEmpOut = $qd['q2key'] >= 0 && $qd['q2emp'] > 0 ? (int)round($qd['q2emp']) : null;
+            if ($prevEmpOut !== null) { $empChange = -100.0; $changePeriod = 'cet'; }
+        } elseif ($qd !== null && $qd['q1emp'] > 0) {
             // --- DARBINIEKI un VID. NETO ALGA no JAUNĀKĀ ceturkšņa (VID cet dati) ---
             $employees = (int)round($qd['q1emp']);
             [$avgGross, $avgNet] = $qSalary($qd['q1emp'], $qd['q1vsaoi'], noz_quarter_year($qd['q1key']));
@@ -476,16 +496,22 @@ function build_section_nozare(PDO $ur, string $nace_csv, string $out_db, ?callab
                 [, $prevNet] = $qSalary($qd['q2emp'], $qd['q2vsaoi'], noz_quarter_year($qd['q2key']));
                 if ($prevNet !== null) {
                     $prevSalOut = $prevNet;
-                    if ($avgNet !== null && $prevNet > 0) $salChange = (($avgNet - $prevNet) / $prevNet) * 100;
+                    // Iepriekš 1–2 darbinieki: no izmaiņas % viņu algu varētu precīzi izrēķināt — nerāda.
+                    if ($avgNet !== null && $prevNet > 0 && $qd['q2emp'] >= 3) $salChange = (($avgNet - $prevNet) / $prevNet) * 100;
                 }
             }
         } else {
             // --- REZERVE: nav ceturkšņu datu -> vecā loģika (FS/gada dati) ---
             $empFs = $f['emp_fs'] ?? null;
-            $employees = ($empFs !== null && $empFs > 0) ? $empFs : (int)round($t !== null ? $t['emp'] : 0.0);
+            $vidEmp = $t !== null ? $t['emp'] : 0.0;
+            // Skaits no jaunākā avota (vienādā gadā — pārskats). Agrāk pārskats uzvarēja vienmēr: AS ar 434 darbiniekiem 2021. gada
+            // pārskatā un 2 cilvēkiem VID 2024. gadā TOP sarakstā bija pirmā ar 18 tūkst. € «vidējo algu».
+            $noVid = $vidEmp > 0 && ($empFs === null || $empFs <= 0 || $t['gads'] > ($f['gads'] ?? 0));
+            $employees = $noVid ? (int)round($vidEmp) : (($empFs !== null && $empFs > 0) ? $empFs : 0);
             if ($t !== null) {
                 $vsaoi = noz_vsaoi_val($t['vsaoi_raw']);
-                if ($t['emp'] > 0 && $vsaoi > 0) {
+                // Alga ir VID fonds / VID skaits: ja tie ir 1–2 cilvēki, to nedrīkst rādīt arī tad, ja pārskatā skaits ir lielāks.
+                if ($t['emp'] > 0 && $vsaoi > 0 && ($t['emp'] >= 3 || $employees < 3)) {
                     $avgGross = ($vsaoi / 0.3409) / $t['emp'] / 12; // gada dati = 12 mēneši
                     $year = $t['gads'] !== 0 ? $t['gads'] : $currentYear;
                     $avgNet = $net70 ? $avgGross * 0.70 : calculate_net_salary($avgGross, $year)['net_salary'];

@@ -63,6 +63,10 @@ try {
             COUNT(*) as count, 
             SUM(turnover) as total_turnover, 
             SUM(prev_turnover) as prev_total_turnover,
+            -- Izmaiņām: tikai uzņēmumi, kam ir arī iepriekšējais periods (kā top.php); citādi salīdzina dažādas kopas.
+            SUM(CASE WHEN prev_turnover IS NOT NULL THEN turnover END) as pair_turnover,
+            SUM(CASE WHEN prev_employees IS NOT NULL THEN employees END) as pair_employees,
+            SUM(CASE WHEN prev_profit IS NOT NULL THEN profit END) as pair_profit,
             
             SUM(employees) as total_employees,
             SUM(prev_employees) as prev_total_employees,
@@ -115,6 +119,7 @@ try {
             'total_net_payroll' => 0, 'prev_total_net_payroll' => 0,
             'total_employees_for_salary' => 0, 'prev_total_employees_for_salary' => 0
         ];
+        foreach (['pair_turnover', 'pair_employees', 'pair_profit'] as $pk) $node[$pk] = (float)($direct_data[$pk] ?? 0);
         
         $node['company_count'] = $direct_data['count'];
         $node['total_turnover'] = $direct_data['total_turnover'];
@@ -139,6 +144,7 @@ try {
                 $child_data = $calculate_counts($child_node);
 
                 $node['company_count'] += $child_data['company_count'];
+                foreach (['pair_turnover', 'pair_employees', 'pair_profit'] as $pk) $node[$pk] += $child_data[$pk];
 
                 $node['total_turnover'] += $child_data['total_turnover'];
                 $node['prev_total_turnover'] += $child_data['prev_total_turnover'];
@@ -170,10 +176,11 @@ try {
         $avg_net_salary_category = 0;
         $prev_avg_net_salary_category = 0;
 
-        if ($node['total_employees_for_salary'] > 0) {
+        // Vidējā alga tikai, ja aiz tās ir vismaz 3 cilvēki — kā nozare_nace.php (privātums mikronozarēs).
+        if ($node['total_employees_for_salary'] >= 3) {
             $avg_net_salary_category = $node['total_net_payroll'] / $node['total_employees_for_salary'];
         }
-        if ($node['prev_total_employees_for_salary'] > 0) {
+        if ($node['prev_total_employees_for_salary'] >= 3) {
             $prev_avg_net_salary_category = $node['prev_total_net_payroll'] / $node['prev_total_employees_for_salary'];
         }
         
@@ -183,10 +190,10 @@ try {
             return (($curr - $prev) / abs($prev)) * 100;
         };
 
-        $change_turnover = $calc_change($node['total_turnover'], $node['prev_total_turnover']);
-        $change_employees = $calc_change($node['total_employees'], $node['prev_total_employees']);
-        $change_profit = $calc_change($node['total_profit'], $node['prev_total_profit']);
-        $change_salary = $calc_change($avg_net_salary_category, $prev_avg_net_salary_category);
+        $change_turnover = $calc_change($node['pair_turnover'], $node['prev_total_turnover']);
+        $change_employees = $calc_change($node['pair_employees'], $node['prev_total_employees']);
+        $change_profit = $calc_change($node['pair_profit'], $node['prev_total_profit']);
+        $change_salary = $avg_net_salary_category > 0 ? $calc_change($avg_net_salary_category, $prev_avg_net_salary_category) : null;
 
         $data_for_js[] = [
             'Kods' => $node['code'],
@@ -237,7 +244,7 @@ ob_start();
       
       .gallery { 
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+          grid-template-columns: repeat(auto-fit, minmax(min(390px, 100%), 1fr));
           gap: 20px;
           margin-bottom: 20px;
       }
@@ -249,11 +256,11 @@ ob_start();
           box-shadow: 0 4px 8px rgba(0,0,0,0.08); 
           transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out; 
           display: flex;
-          min-width: 320px; 
+          min-width: 0;
       }
       .industry-card:hover { transform: translateY(-5px); box-shadow: 0 8px 16px rgba(0,0,0,0.2); }
       
-      .main-card-content { width: 340px; border-right: 1px solid #eee; cursor: pointer; }
+      .main-card-content { flex: 0 1 340px; min-width: 0; border-right: 1px solid #eee; cursor: pointer; }
       .industry-header { position: relative; height: 200px; }
       .industry-header img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px 0 0 0; }
       .description { position: absolute; bottom: 0; left: 0; right: 0; background-color: rgba(0, 0, 0, 0.5); color: white; padding: 10px 10px 25px 10px; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-height: 80px; }
@@ -278,7 +285,7 @@ ob_start();
       .led.g { background-color: #4CAF50; box-shadow: 0 0 5px #4CAF50; } .led.o { background-color: #FF9800; box-shadow: 0 0 5px #FF9800; }
       .led.r { background-color: #F44336; box-shadow: 0 0 5px #F44336; } .led.b { background-color: #2196F3; box-shadow: 0 0 5px #2196F3; }
       
-      .subcategory-preview-pane { width: 70px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 0; background-color: #fcfcfc; border-radius: 0 8px 8px 0; }
+      .subcategory-preview-pane { flex: 0 0 70px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 0; background-color: #fcfcfc; border-radius: 0 8px 8px 0; }
       .sub-preview-item { position: relative; }
       .sub-preview-img { width: 50px; height: 50px; object-fit: cover; border: 1px solid #ddd; border-radius: 4px; background-color: #f0f0f0; }
       .sub-preview-badge { position: absolute; top: -5px; right: -5px; background-color: #e53e3e; color: white; border-radius: 50%; font-size: 10px; font-weight: bold; padding: 2px 4px; z-index: 10; border: 1px solid white; min-width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
@@ -347,6 +354,12 @@ ob_start();
       .explanation-list li.color-n { color: #333; }
       .led-sample { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: middle; border: 1px solid #ccc; }
 
+      /* Šaurā kartītē (telefons) izmaiņas % pāriet jaunā rindā — skaitli negriež. */
+      @media (max-width: 440px) {
+        .industry-card .card-body { padding: 12px 10px; }
+        .industry-card .data-item-value { flex-wrap: wrap; overflow: visible; }
+        .industry-card .financial-indicators-side { margin-left: 8px; }
+      }
       @media (max-width: 767px) {
           .company-table thead { display: none; }
           .company-table, .company-table tbody, .company-table tr, .company-table td { display: block; width: 100% !important; }
@@ -889,9 +902,9 @@ $extraHeadContent = ob_get_clean();
                   </div>
                   <div class="financial-indicators-side" title="Skaidrojums">${generateNeonGridHtml(VeselibasVirkne)}</div>
               </div>
-              <a href="/nozare/${escapeHtml(cat.Kods)}" onclick="event.stopPropagation()"
+              ${cat.Kods === 'UNDEFINED' ? '' : `<a href="/nozare/${escapeHtml(cat.Kods)}" onclick="event.stopPropagation()"
                  style="display:block; padding:6px 12px 8px; font-size:12.5px; color:#007bff; text-decoration:none;"
-                 title="Nozares ${escapeHtml(cat.Kods)} pārskata lapa: top uzņēmumi, apgrozījums, algas">Nozares lapa ar top uzņēmumiem →</a>
+                 title="Nozares ${escapeHtml(cat.Kods)} pārskata lapa: top uzņēmumi, apgrozījums, algas">Nozares lapa ar top uzņēmumiem →</a>`}
           </div>
           ${subHtml}`;
         gallery.appendChild(card);

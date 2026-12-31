@@ -7,7 +7,7 @@ applog_boot('404');   // kopīgais notikumu žurnāls (lib/applog.php)
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title> - Saraksts.lv</title>
+    <title>Lapa nav atrasta - Saraksts.lv</title>
     <?php include $_SERVER['DOCUMENT_ROOT'] . '/registrs/assets/img/icons.php'; ?>
     <meta name="robots" content="noindex, follow">
 

@@ -20,7 +20,7 @@ import { calculateSynastry }       from './synastry.js?v=2';
 import { calculateComposite }      from './composite.js?v=2';
 import { calculateBaziSynastry }   from './bazi_synastry.js?v=1';
 import { calculatePairPsych }      from './pair_synastry_psych.js?v=1';
-import { calculateBigFiveSynastry } from './bigfive_synastry.js?v=2';
+import { calculateBigFiveSynastry } from './bigfive_synastry.js?v=3';
 
 const clamp100 = v => Math.max(0, Math.min(100, v));
 const AXES = ['emotional', 'values', 'interaction'];

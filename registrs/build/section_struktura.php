@@ -38,6 +38,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/parskata_izvele.php'; // gada pārskata izvēles likums
+require_once __DIR__ . '/../lib/nace_labojumi.php';     // pārbaudīti NACE koda labojumi
 
 const SEKT_TOP_PER_DIV = 40;   // TOP uzņēmumi nodaļā (pēc apgrozījuma), ko iegulst overview.json
 const SEKT_MIN_FILERS = 5000;  // gads skaitās "pilns", ja iesniedzēju >= šim slieksnim
@@ -377,7 +378,7 @@ function build_section_struktura(PDO $ur, string $nace_csv, string $template_pat
     while ($r = $q->fetch(PDO::FETCH_NUM)) {
         $reg = trim((string)$r[0]);
         if ($reg !== $curReg) { $curReg = $reg; $ffill = null; }
-        $code = $r[1] === null ? '' : trim((string)$r[1]);
+        $code = $r[1] === null ? '' : trim((string)reg_nace_labots($reg, $r[2], $r[1]));
         if ($code === '' || $code === '?') $code = $ffill; else $ffill = $code;
         if (!isset($fin[$reg])) continue;
         $gads = (int)$r[2];
@@ -396,6 +397,7 @@ function build_section_struktura(PDO $ur, string $nace_csv, string $template_pat
     //      par ~1,5 gadu). Ceturkšņu tabulā NAV NACE un adreses, tāpēc nozare un reģions joprojām
     //      nāk no gada tabulas. Algu rēķina, summējot pēdējos SEKT_SALARY_QUARTERS ceturkšņus un
     //      dalot ar nostrādātajiem darbinieku-mēnešiem (viens ceturksnis atsevišķi ir troksnains).
+    $jaunCet = []; // reg => [jaunākais qKey, vai tajā nav ne darbinieku, ne VSAOI]
     $qRows = [];   // reg => [qKey => [vsaoi €, darbinieki]]
     $qLabels = []; // qKey => "2026. g. 2. cet."
     $q = $ur->query('SELECT Registracijas_kods, Taksacijas_gads_ceturksnis,
@@ -409,6 +411,8 @@ function build_section_struktura(PDO $ur, string $nace_csv, string $template_pat
         $qLabels[$qi[0]] = $qi[1];
         $v = sekt_vsaoi($r[2]);
         $e = sekt_vid_num($r[3]);
+        // Jaunākais ceturksnis bez darbiniekiem UN bez VSAOI = uzņēmumā neviena nav (tas pats likums, ko Nozarē).
+        if (!isset($jaunCet[$reg]) || $qi[0] > $jaunCet[$reg][0]) $jaunCet[$reg] = [$qi[0], ($e === null || $e <= 0) && ($v === null || $v <= 0)];
         if ($v === null || $v <= 0 || $e === null || $e <= 0) continue; // bez algas fonda nerēķina
         $qRows[$reg][$qi[0]] = [$v, $e];
     }
@@ -448,6 +452,9 @@ function build_section_struktura(PDO $ur, string $nace_csv, string $template_pat
     $nSalYear = 0;
     foreach ($fin as $reg => $_) {
         if (isset($salQ[$reg])) { $salAll[$reg] = $salQ[$reg]; continue; }
+        // Ir ceturkšņa darbinieku skaits, bet nav ceturkšņa algas (1–2 cilvēki vai nav VSAOI): gada algu blakus tam neliek —
+        // 3 799 uzņēmumiem ar 1–2 darbiniekiem tā bija redzama, turklāt ar ceturkšņa norādi (audits 2026-12-31).
+        if (isset($empQ[$reg])) continue;
         $v = $vid[$reg] ?? null;
         // Gada atkāpes ceļā tas pats >=3 darbinieku privātuma slieksnis.
         if ($v !== null && $v[1] !== null && $v[1] >= 3 && $v[2] !== null && $v[2] > 0) {
@@ -495,8 +502,8 @@ function build_section_struktura(PDO $ur, string $nace_csv, string $template_pat
         // ef = pārskata perioda darbinieki (salīdzinājumiem ar e2 un produktivitātei),
         // e  = svaigākais zināmais skaits (VID jaunākais ceturksnis > pārskats > VID gads).
         $ef = $eFs !== null ? $eFs : (($vidEmp !== null && $vidEmp > 0) ? round($vidEmp, 1) : null);
-        $e = $empQ[$reg] ?? $ef;
-        $s = $salAll[$reg] ?? null;
+        $e = !empty($jaunCet[$reg][1]) ? 0 : ($empQ[$reg] ?? $ef);
+        $s = ($e !== null && $e >= 3) ? ($salAll[$reg] ?? null) : null;   // rādītajam skaitam < 3 algas nav
         // vq = 1, ja darbinieki un alga nāk no VID ceturkšņiem (0 = gada dati / pārskats)
         $vq = isset($empQ[$reg]) ? 1 : 0;
 

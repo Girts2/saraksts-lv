@@ -425,7 +425,7 @@ const ISUTB_TYPES = ['Framkvæmd', 'Vörukaup', 'Þjónusta', 'Leiguhúsnæði',
 const BZP_API_URL_FMT = 'https://ezamowienia.gov.pl/mo-board/api/v1/notice?NoticeType=%s&PublicationDateFrom=%s&PublicationDateTo=%s&PageSize=100';
 const BZP_NOTICE_URL_FMT = 'https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/%s';
 const BZP_BACKFILL_DAYS = 2;  // pirmajā palaišanā (BZP ir liels apjoms, ~400+ dienā)
-const BZP_MAX_PAGES     = 40; // pa 100 vienam tipam; Polija publicē ~1100-1500
+const BZP_MAX_PAGES     = 120; // pa 100 vienam tipam; Polija publicē ~1100-1500
                               // paziņojumu DIENĀ, tāpēc ar 12 lapām (1200) palaišana
                               // tik tikko noturēja šodienu un vēsturi nekad nepanāca.
 

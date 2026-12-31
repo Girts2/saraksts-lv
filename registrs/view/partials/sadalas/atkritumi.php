@@ -11,6 +11,19 @@ $at_rows = $page_data['results']['atkritumi'] ?? [];
 if (!is_array($at_rows) || !$at_rows) return;
 require_once $_SERVER['DOCUMENT_ROOT'] . '/registrs/lib/sadalu_formats.php';
 
+// Viens gads: jaunākais, kurā ir kāda plūsma. APUS 1. janvārī jaunajam gadam atdod visas rindas ar 0 (tikai krājums
+// pārnests), un vecā gada fails paliek — bez šī skaits dubultotos un gadi tiktu saskaitīti kopā (audits 2026-12-31).
+$at_pa_gadiem = [];
+foreach ($at_rows as $r) {
+    $g = (string)($r['gads'] ?? '');
+    $at_pa_gadiem[$g]['rindas'][] = $r;
+    foreach (['radits', 'parstradats', 'apglabats', 'nodots', 'nodots_apglabasanai', 'izvests_parstradei', 'izvests_apglabasanai'] as $k) {
+        $at_pa_gadiem[$g]['plusma'] = ($at_pa_gadiem[$g]['plusma'] ?? 0.0) + abs((float)($r[$k] ?? 0));
+    }
+}
+krsort($at_pa_gadiem);
+foreach ($at_pa_gadiem as $x) if ($x['plusma'] > 0) { $at_rows = $x['rindas']; break; }
+
 $at_radits = 0.0; $at_apsaimn = 0.0; $at_nodots = 0.0; $at_uzkr = 0.0;
 $at_veidi = []; $at_gadi = []; $at_rindas = [];
 foreach ($at_rows as $r) {

@@ -7,7 +7,7 @@ applog_boot('horoskops');   // kopīgais notikumu žurnāls (lib/applog.php)
     <meta charset="UTF-8">
     <meta name="viewport" content="width=1350">
     <title>Daudzdimensiju Astroloģijas Matrica</title>
-    <meta name="description" content="Bezmaksas astroloģijas matrica: Rietumu horoskops, BaZi, Maiju kalendārs, numeroloģija un saderība vienā pārskatā. Aprēķini pārlūkā, dati nekur netiek sūtīti.">
+    <meta name="description" content="Bezmaksas astroloģijas matrica: Rietumu horoskops, BaZi, Maiju kalendārs, numeroloģija un saderība vienā pārskatā. Aprēķini notiek pārlūkā, dzimšanas datus nekur nesūtām.">
     <link rel="canonical" href="https://saraksts.lv/horoskops.php">
     <link rel="icon" href="data:;base64,iVBORw0KGgo=">
     <!-- Modern Font -->
@@ -216,7 +216,7 @@ applog_boot('horoskops');   // kopīgais notikumu žurnāls (lib/applog.php)
         }
     </script>
     <script src="horoskops/js/timezone/moment-timezone-with-data.js"></script>
-    <script type="module" src="horoskops/js/main.js?v=292"></script>
+    <script type="module" src="horoskops/js/main.js?v=294"></script>
 
     <?php // AGPL-3.0 13. pants: lietotājiem, kas darbojas ar programmu pa tīklu, REDZAMI jāpiedāvā
           // pirmkods. Šī lapa piegādā pārlūkam Swiss Ephemeris (WASM), tāpēc arī Astrodienst
@@ -228,7 +228,8 @@ applog_boot('horoskops');   // kopīgais notikumu žurnāls (lib/applog.php)
         Šīs lapas pilnais pirmkods ir brīvi pieejams:
         <a href="lejupielade.php" style="color: #4f46e5;">lejupielādēt pirmkodu</a>.<br>
         <a href="/dati.php" style="color: #4f46e5;">Par datiem</a> ·
-        <a href="/iznemsana.php" style="color: #4f46e5;">Profila izņemšana</a>
+        <a href="/iznemsana.php" style="color: #4f46e5;">Profila izņemšana</a> ·
+        <a href="#" id="open_preferences_center" style="color: #4f46e5;">Mainīt sīkdatņu iestatījumus</a>
     </footer>
 
     <!-- Šai lapai augšā ir CommonJS polyfill (var exports/module priekš Swiss Ephemeris WASM + moment).

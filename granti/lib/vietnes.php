@@ -44,7 +44,7 @@ const GR_VT_ZIMES = '~izsludin|projektu konkurs|projektu iesniegumu konkurs|līd
  * (brasla.lv, ziedzeme.lv), arhīvs, LEADER projektu publicitāte ("konkursa ietvaros top estrāde").
  * "amat" tikai kā vārds "amats" locījumos: "\bamat\w*" izmeta "amatiermākslas" un "amatniecības".
  */
-const GR_VT_NE = '~rezultāt|noslēdzies|noslēgusies|noslēgušās|uzvarētāj|apbalvo|vakanc|konkurs\w*\s+uz\s+[^.]{0,60}?\bamat(?:u|a|iem)\b|fotokonkurs|zīmējumu'
+const GR_VT_NE = '~saņemt[aiou]\w*\s+\d+\s+(?:projekt|pieteikum)|rezultāt|noslēdzies|noslēgusies|noslēgušās|uzvarētāj|apbalvo|vakanc|konkurs\w*\s+uz\s+[^.]{0,60}?\bamat(?:u|a|iem)\b|fotokonkurs|zīmējumu'
     . '|olimpiād|viktorīn|eseju konkurs|\blogo|dziesmu konkurs|izstād|\bseminār(?:s|ā|i|os)\b|\bvebinār(?:s|ā|i|os)\b|aptauj|balsojum'
     // VĀRDU ROBEŽAS (recenzents 2): "izsol" ķēra "Emisijas kvotu izsolīšanas instrumenta … konkurss", "iepirkum" — "inovāciju
     // iepirkuma atbalstam", "ietvaros īsten" — "stratēģijas ietvaros īstenojamo projektu konkursa 6. kārta". "amats" ir arī arods.

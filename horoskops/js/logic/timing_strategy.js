@@ -177,14 +177,14 @@ export const PHASE_MATRIX = {
 
 // ── Liu Nian — šī gada BaZi stumbra aprēķins ─────────────────────────────────
 
-function getYearStem(year) {
-    // BaZi gada nomaiņa notiek pie Lichun (~Feb 4). Pirms šī datuma jāņem
-    // iepriekšējais gads.
+/** Pašreizējais BaZi gads: nomaiņa ir pie Lichun (~4. februāris), līdz tam rit iepriekšējais gads. */
+function currentBaziYear() {
     const now = new Date();
-    const month = now.getMonth() + 1;
-    const day   = now.getDate();
-    const isPreLichun = (month === 1) || (month === 2 && day < 4);
-    const baziYear = isPreLichun ? year - 1 : year;
+    const m = now.getMonth() + 1;
+    return now.getFullYear() - ((m === 1 || (m === 2 && now.getDate() < 4)) ? 1 : 0);
+}
+
+function getYearStem(baziYear) {
     let idx = (baziYear - 3) % 10;
     if (idx < 0) idx += 10;
     return STEMS[idx];
@@ -376,7 +376,7 @@ export function calculateTimingStrategy(profile, careerAnchors = null) {
     } : null;
 
     // ── Taktiskais logs — Liu Nian ───────────────────────────────────────────
-    const currentYear = new Date().getFullYear();
+    const currentYear = currentBaziYear();   // arī virsrakstā — citādi janvārī «(2027)» rādīja ar 2026. gada stumbru
     const yearStem    = getYearStem(currentYear);
     const liuNianGod  = daymaster ? calculateTenGods(daymaster, yearStem) : null;
     const liuNianPhaseKey = liuNianGod ? GOD_TO_PHASE[liuNianGod] : null;

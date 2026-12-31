@@ -29,6 +29,14 @@ const KS_NOTICE_COLS = [
 // paketē (provenience, ne saturs). Pārējie nosaka, vai saturs tiešām mainījies.
 const KS_HASH_EXCLUDE = ['id','source','source_file'];
 
+/** Derīgās UTF-8 secības atstāj, katru nederīgo baitu nolasa kā Windows-1252 (jaukts teksts nesabojājas). */
+function ks_labot_utf8(string $s): string {
+    return preg_replace_callback(
+        '/((?:[\x00-\x7F]|[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3})+)|(.)/s',
+        static fn(array $m): string => $m[1] !== '' ? $m[1] : mb_convert_encoding($m[2], 'UTF-8', 'Windows-1252'), $s
+    ) ?? mb_convert_encoding($s, 'UTF-8', 'UTF-8');
+}
+
 /** Deterministisks satura hash: identisks saturs → identisks hash → nekas netiek rakstīts. */
 function ks_content_hash(array $n): string {
     $parts = [];
@@ -87,6 +95,10 @@ final class KsWriter
         // sentinels "vērtība nav atklāta" (TED lieto −1, PLACSP/ETENDERS u.c. 0). Glabājam
         // null, lai kartiņā/detaļās neparādās "−1 €"/"0 €". Pirms hash, lai būtu konsistents.
         if (isset($n['budget']) && $n['budget'] !== null && (float)$n['budget'] <= 0) $n['budget'] = null;
+
+        // Bojāts UTF-8 (UNDP nosaukumi ir Windows-1252: «Armenia\x92s») nedrīkst nonākt DB: viena tāda rinda sākumlapas izlasē
+        // neļauj izveidot start.json (24.11.–9.12.2026 tas stāvēja novecojis 16 naktis).
+        foreach ($n as $k => $v) if (is_string($v) && !mb_check_encoding($v, 'UTF-8')) $n[$k] = ks_labot_utf8($v);
 
         $hash = ks_content_hash($n);
         $this->lookup->execute([$n['id'] ?? '']);

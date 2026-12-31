@@ -506,7 +506,7 @@ try {
     $visasProg = $pdo->query("SELECT DISTINCT programme FROM grants WHERE source='EU'")->fetchAll(PDO::FETCH_COLUMN);
     if ($prog !== '' && !in_array($prog, $visasProg, true)) $prog = '';
     $qLvSql = in_array('lv_title', $grCols, true)
-        ? " OR lv_title LIKE ? ESCAPE '\\' OR lv_call_title LIKE ? ESCAPE '\\'" : '';
+        ? " OR gr_kartot(lv_title) LIKE ? ESCAPE '\\' OR gr_kartot(lv_call_title) LIKE ? ESCAPE '\\'" : '';
     $qLvN = $qLvSql === '' ? 0 : 2;
 
     // Konkursa aploksne var būt kopīga vairākām tēmām (EIC: 5 tēmas dala 634 milj.) —
@@ -533,10 +533,10 @@ try {
     if ($src !== '')  { $wNz[] = "source = ?"; $aNz[] = $src; }
     if ($prog !== '') { $wNz[] = "programme = ?"; $aNz[] = $prog; }
     if ($q !== '') {
-        $wNz[] = "(title LIKE ? ESCAPE '\\' OR programme_label LIKE ? ESCAPE '\\'
-                   OR call_title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\'
-                  OR id LIKE ? ESCAPE '\\' OR call_id LIKE ? ESCAPE '\\'$qLvSql)";
-        $likeN = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        $wNz[] = "(gr_kartot(title) LIKE ? ESCAPE '\\' OR gr_kartot(programme_label) LIKE ? ESCAPE '\\'
+                   OR gr_kartot(call_title) LIKE ? ESCAPE '\\' OR gr_kartot(keywords) LIKE ? ESCAPE '\\'
+                  OR gr_kartot(id) LIKE ? ESCAPE '\\' OR gr_kartot(call_id) LIKE ? ESCAPE '\\'$qLvSql)";
+        $likeN = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $__kartotFn($q)) . '%';
         for ($i = 0; $i < 6 + $qLvN; $i++) $aNz[] = $likeN;
     }
     if ($dienas !== '') {
@@ -631,12 +631,13 @@ try {
     if ($q !== '') {
         // Meklē arī pēc konkursa un tēmas KODA (HORIZON-CL4-2027-04-DATA-09): cilvēks, kas
         // to atnes no ES portāla vai konsultanta e-pasta, citādi nekad neatrada ierakstu.
+        // gr_kartot() abās pusēs: SQLite LIKE reģistru saloka tikai ASCII, tāpēc «IZGLĪTĪBA» un «izglitiba» deva 0 no 31.
         // ESCAPE ir OBLIGĀTA: SQLite noklusējumā LIKE aizbēgšanas rakstzīmes NAV, tāpēc
         // "\\%" nozīmēja "slīpsvītra + jebkas", un meklējums "55%" atgrieza 0 rezultātu.
-        $wb[] = "(title LIKE ? ESCAPE '\\' OR programme_label LIKE ? ESCAPE '\\'
-                  OR call_title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\'
-                  OR id LIKE ? ESCAPE '\\' OR call_id LIKE ? ESCAPE '\\'$qLvSql)";
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        $wb[] = "(gr_kartot(title) LIKE ? ESCAPE '\\' OR gr_kartot(programme_label) LIKE ? ESCAPE '\\'
+                  OR gr_kartot(call_title) LIKE ? ESCAPE '\\' OR gr_kartot(keywords) LIKE ? ESCAPE '\\'
+                  OR gr_kartot(id) LIKE ? ESCAPE '\\' OR gr_kartot(call_id) LIKE ? ESCAPE '\\'$qLvSql)";
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $__kartotFn($q)) . '%';
         for ($i = 0; $i < 6 + $qLvN; $i++) $ab[] = $like;
     }
 
@@ -1260,7 +1261,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/registrs/header.php'; ?>
     <?php endif; ?>
 
     <p class="gr-note"><strong>Avots un licence.</strong> <a href="<?= $e($r['url']) ?>" rel="noopener" target="_blank">Oriģinālais konkursa teksts ↗</a>
-      <?php if ($r['source'] === 'EU'): ?>— © Eiropas Savienība, 1995–2026, <a href="https://creativecommons.org/licenses/by/4.0/deed.lv" rel="noopener">CC BY 4.0</a>.
+      <?php if ($r['source'] === 'EU'): ?>— © Eiropas Savienība, 1995–<?= date('Y') ?>, <a href="https://creativecommons.org/licenses/by/4.0/deed.lv" rel="noopener">CC BY 4.0</a>.
       Teksts šeit ir <strong>sakārtots pa sadaļām un attīrīts no noformējuma</strong> (grozīts).
       <?php if ($val === 'lv' && gr_ir_tulkojums($r)): ?><strong>Latviskojums ir mašīntulkojums</strong> un arī skaitās grozījums; kļūdas tulkojumā ir mūsu, ne Eiropas Komisijas.<?php endif; ?>
       Juridiski saistošs ir tikai oriģināls.<?php endif; ?>
@@ -1631,7 +1632,7 @@ $gr_tiles = function () use ($nozStats, $noz, $e) {
 <?php endif; ?>
 
   <p class="gr-note"><strong>Avoti.</strong> <a href="https://ec.europa.eu/info/funding-tenders/opportunities/portal/" rel="noopener">ES
-    Finansējuma un konkursu portāls</a> — © Eiropas Savienība, 1995–2026; saturs licencēts ar
+    Finansējuma un konkursu portāls</a> — © Eiropas Savienība, 1995–<?= date('Y') ?>; saturs licencēts ar
     <a href="https://creativecommons.org/licenses/by/4.0/deed.lv" rel="noopener">CC BY 4.0</a>
     (Komisijas Lēmums 2011/833/ES un Lēmums C(2019) 1655). <a href="https://sif.map.gov.lv/contests" rel="noopener">Sabiedrības
     integrācijas fonds</a> — atsauce sniegta atbilstoši platformas lietošanas noteikumu 8.6. punktam.

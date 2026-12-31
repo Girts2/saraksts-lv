@@ -148,6 +148,7 @@ try {
     $log("3. POSMS: ceturkšņu apvienošana + meklēšanas DB + NACE DB ...");
     merge_quarterly_history($pdo, $HISTORY_DB, $log);
     merge_annual_vid_history($pdo, $VID_GADA_DB, $log);
+    fix_html_entitijas($pdo, $log);   // vēstures rindas var atnest vecos nosaukumus ar «&amp;» (convert.php)
     // Izņemtie profili (registrs/lib/izslegtie.php) — AIZ vēstures apvienošanas (tā atjauno VID
     // rindas) un PIRMS visām atvasinātajām DB, lai uzņēmums nenonāk nevienā katalogā.
     build_izslegt_uznemumus($pdo, $log);

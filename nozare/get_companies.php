@@ -21,7 +21,8 @@ const SORT_COLS = [
     'turnover' => 'turnover',
     'employees' => 'employees',
     'profit' => 'profit',
-    'avg_net_salary' => 'avg_net_salary',
+    // Slēptās algas (1–2 darb.) kārto kā «nav datu»: citādi rindas vieta starp redzamajām algām tās atklāja.
+    'avg_net_salary' => '(CASE WHEN employees >= 3 THEN avg_net_salary END)',
 ];
 
 try {
@@ -34,7 +35,7 @@ try {
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 
-    $kods = $_GET['kods'] ?? '';
+    $kods = is_string($_GET['kods'] ?? null) ? $_GET['kods'] : '';
     if (empty($kods)) {
         throw new Exception('Nav norādīts NACE kods.');
     }
@@ -49,7 +50,7 @@ try {
 
     $sortCols = SORT_COLS;
     $sortCols['name'] = $nameCol;
-    $sort = $sortCols[$_GET['sort'] ?? ''] ?? 'employees';
+    $sort = $sortCols[is_string($_GET['sort'] ?? null) ? $_GET['sort'] : ''] ?? 'employees';
     $dir = (($_GET['dir'] ?? '') === 'asc') ? 'ASC' : 'DESC';
     $offset = max(0, (int)($_GET['offset'] ?? 0));
 

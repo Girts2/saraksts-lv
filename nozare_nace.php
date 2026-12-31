@@ -19,14 +19,15 @@ if (strlen($req_path) > 1 && str_ends_with($req_path, '/')) {
     return;
 }
 
-$kods_raw = trim((string)($_GET['kods'] ?? ''));
+$kods_raw = is_string($_GET['kods'] ?? null) ? trim($_GET['kods']) : '';
 $kods = strtoupper($kods_raw);
-$valid = preg_match('/^([A-U]|[0-9]{2}(\.[0-9]{1,2})?)$/', $kods) === 1;
+$valid = preg_match('/^([A-V]|[0-9]{2}(\.[0-9]{1,2})?)$/', $kods) === 1;
 
 // Mazie burti (/nozare/a) atdeva 200 ar identisku saturu un kanonizējās paši uz
 // sevi — divi URL vienai lapai (audits 2026-08-19). 301 uz lielo burtu formu, ko
 // deklarē arī sitemap.
-if ($valid && $kods_raw !== $kods && PHP_SAPI !== 'cli') {
+// Tas pats 301 tiešajam /nozare_nace.php?kods=47 (dublikāts ar nepareizu canonical).
+if ($valid && ($kods_raw !== $kods || str_ends_with($req_path, 'nozare_nace.php')) && PHP_SAPI !== 'cli') {
     header('Location: /nozare/' . $kods, true, 301);
     return;
 }
@@ -115,6 +116,8 @@ if ((int)$node['level'] === 1) {
 $st = $pdo->prepare("SELECT COUNT(*) c, SUM(turnover) t, SUM(prev_turnover) pt,
         SUM(employees) e, SUM(prev_employees) pe, SUM(profit) p, SUM(prev_profit) pp,
         SUM(avg_net_salary * employees) pay,
+        SUM(CASE WHEN prev_turnover IS NOT NULL THEN turnover END) t_pair,
+        SUM(CASE WHEN prev_employees IS NOT NULL THEN employees END) e_pair,
         SUM(CASE WHEN avg_net_salary IS NOT NULL THEN employees ELSE 0 END) pay_e
     FROM companies WHERE $where");
 $st->execute($params);
@@ -126,8 +129,8 @@ $chg = function ($cur, $prev) {
     $cur = (float)($cur ?? 0); $prev = (float)($prev ?? 0);
     return $prev == 0.0 ? null : (($cur - $prev) / abs($prev)) * 100;
 };
-$chg_turnover = $chg($agg['t'] ?? 0, $agg['pt'] ?? 0);
-$chg_emp = $chg($agg['e'] ?? 0, $agg['pe'] ?? 0);
+$chg_turnover = $chg($agg['t_pair'] ?? 0, $agg['pt'] ?? 0)   /* tikai uzņēmumi ar abiem periodiem (kā top.php) */;
+$chg_emp = $chg($agg['e_pair'] ?? 0, $agg['pe'] ?? 0);
 
 // TOP-50 pēc apgrozījuma.
 $st = $pdo->prepare("SELECT regcode, name, turnover, turnover_change, profit, employees,

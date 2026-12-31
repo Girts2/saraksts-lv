@@ -33,7 +33,7 @@ export function generateExecutiveSummary(allData) {
 
     const lilithSign = western.planets?.["Lilith"]?.sign || "Nezināms";
     const sectType = hellenistic.data?.sect || "Diena";
-    const manipulation = `Ietekmēšanas vektors: ${sectType === 'Diena' ? 'Racionāla autoritāte' : 'Emocionāla manipulācija'}. Vājais punkts/Šantāžas potenciāls: pozīcija ${lilithSign} zīmē.`;
+    const manipulation = `Ietekmēšanas vektors: ${!hellenistic.data?.sect ? 'nav nosakāms bez dzimšanas laika' : sectType === 'Diena' ? 'Racionāla autoritāte' : 'Emocionāla manipulācija'}. Vājais punkts/Šantāžas potenciāls: pozīcija ${lilithSign} zīmē.`;
 
     let forecast = "";
     if (bazi.conflicts && bazi.conflicts.length > 0) {
@@ -178,7 +178,7 @@ export function generateExecutiveSummary(allData) {
         <div style="margin-bottom: 0.5rem; border-left: 2px solid #ef4444; padding-left: 0.8rem;">
             <div><span style="color:#ef4444">Rēta (Saturna Bloks):</span> Neaizsargātība ${saturnHouse}. mājas sfērā. Bailes no zaudējuma.</div>
             <div><span style="color:#ef4444">Aizliegtā zona (Lilita):</span> Patoloģiska nosliece ${lilith} zīmes ēnā.</div>
-            <div><span style="color:#ef4444">Sistēmiskais Kaitnieks:</span> ${hellenistic.data?.sect === "Diena" ? "Marss (Neparedzama vardarbība)" : "Saturns (Izolācijas tieksme)"} kā subjekta ahileja papēdis.</div>
+            <div><span style="color:#ef4444">Sistēmiskais Kaitnieks:</span> ${hellenistic.data?.sect === "Diena" ? "Marss (Neparedzama vardarbība) kā subjekta ahileja papēdis." : hellenistic.data?.sect === "Nakts" ? "Saturns (Izolācijas tieksme) kā subjekta ahileja papēdis." : "nav nosakāms bez dzimšanas laika."}</div>
         </div>
     `;
 

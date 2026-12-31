@@ -19,6 +19,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/section_common.php';
 require_once __DIR__ . '/../lib/parskata_izvele.php'; // gada pārskata izvēles likums
 require_once __DIR__ . '/../lib/altman.php';          // Altmana Z'/Z'' kopīgi ar uzņēmuma lapu
+require_once __DIR__ . '/../lib/nace_labojumi.php';     // pārbaudīti NACE koda labojumi
 require_once __DIR__ . '/../lib/nace_crosswalk.php'; // NACE_2_0_TO_2_1 (kopīga ar Reģistru)
 
 /** pandas to_numeric(errors='coerce').fillna(0) analogs. */
@@ -316,7 +317,7 @@ function build_section_pensionars(PDO $ur, string $nace_csv, string $out_db, ?ca
     while ($r = $q->fetch(PDO::FETCH_NUM)) {
         $reg = (string)$r[0];
         if ($reg !== $curReg) { $curReg = $reg; $ffill = null; $bestGads = null; }
-        $nace = $r[1] === null ? null : trim((string)$r[1]);
+        $nace = $r[1] === null ? null : trim((string)reg_nace_labots($reg, $r[2], $r[1]));
         if ($nace === '?' || $nace === null) $nace = $ffill;
         else $ffill = $nace;
         $gads = (int)pens_num0($r[2]);

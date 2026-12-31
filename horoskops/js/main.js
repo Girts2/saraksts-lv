@@ -1,11 +1,12 @@
-import { generateFullProfile } from './horoskops.js?v=51';
-import { setupAutocomplete } from './ui/autocomplete.js?v=9';
+import { lokalaisDatums } from './logic/lokalais_datums.js?v=1';
+import { generateFullProfile } from './horoskops.js?v=53';
+import { setupAutocomplete } from './ui/autocomplete.js?v=10';
 import { generateAntardashaReading, showAntarReading } from './ui/readings.js?v=9';
 import { initAstroMap } from './ui/astro_map.js?v=11';
 import { drawYearlySparklines } from './ui/sparklines.js?v=15';
-import { renderDashboard } from './ui/render_dashboard.js?v=217';
-import { initSkyChart } from './ui/sky_chart.js?v=25';
-import { initAstroLocator } from './ui/astro_locator.js?v=22';
+import { renderDashboard } from './ui/render_dashboard.js?v=219';
+import { initSkyChart } from './ui/sky_chart.js?v=27';
+import { initAstroLocator } from './ui/astro_locator.js?v=23';
 import { localToUtc } from './timezone/local_to_utc.js?v=1';
 
 // Assign to window for inline onclick handlers
@@ -169,7 +170,7 @@ window.calculateMatrix = async function() {
         };
 
         setTimeout(() => {
-            let todayDateStr = new Date().toISOString().split('T')[0];
+            let todayDateStr = lokalaisDatums();
             initAstroMap(todayDateStr);
             window._redrawSparklines();
         }, 100);
@@ -242,7 +243,7 @@ window.calculatePartnerMatrix = async function() {
         // Jauns partneris → notīra kešoto kopdzīves simulāciju (lai rāda placeholder + pārrēķina)
         window._relForecastHtml = null;
 
-        import('./ui/tabs/tab_compatibility.js?v=56').then(module => {
+        import('./ui/tabs/tab_compatibility.js?v=57').then(module => {
             // Atjauninām gauge paneli (neatkarīga metode, default Stingrā)
             const gaugeEl = document.getElementById('compatibility-gauge-container');
             if (gaugeEl) gaugeEl.innerHTML = module.renderGaugePanel(window.currentProfile1, profile2);
@@ -287,7 +288,7 @@ window.generatePotentialPartners = async function() {
         const gender1 = g1Radio ? g1Radio.value : 'M';
         const targetGender = gender1 === 'M' ? 'F' : 'M'; // Default to opposite gender for search
 
-        import('./ui/tabs/tab_compatibility.js?v=56').then(async module => {
+        import('./ui/tabs/tab_compatibility.js?v=57').then(async module => {
             if (module.generatePotentialPartnersHTML) {
                 // Metode no finder slēdža (noklusējums Tradicionālā ar Parihara). Stingrais režīms dažām
                 // nakšatru/rashi pozīcijām strukturāli neļauj sasniegt izcilu saderību — tad "Izcili" josla
@@ -316,7 +317,7 @@ if (window.currentPariharaMode === undefined) window.currentPariharaMode = true;
 window.applyCompatMethod = function(parihara) {
     window.currentPariharaMode = !!parihara;
     if (!window.currentProfile1 || !window.currentProfile2) return;
-    import('./ui/tabs/tab_compatibility.js?v=56').then(module => {
+    import('./ui/tabs/tab_compatibility.js?v=57').then(module => {
         // 1) Gauge panelis — dzīvā animācija (adata + skaitlis + kreisās kolonnas sadalījums + pogas).
         //    Ja gauge SVG nav DOM, pārrenderē visu paneli.
         const animated = module.applyGaugeState && module.applyGaugeState(window.currentProfile1, window.currentProfile2);
@@ -346,7 +347,7 @@ if (window.currentFinderPariharaMode === undefined) window.currentFinderParihara
 window.setFinderMethod = function(parihara) {
     window.currentFinderPariharaMode = !!parihara;
     // Atjaunina kešoto cilnes saturu, lai radio stāvoklis saglabājas pēc cilnes pārslēgšanas
-    import('./ui/tabs/tab_compatibility.js?v=56').then(module => {
+    import('./ui/tabs/tab_compatibility.js?v=57').then(module => {
         if (window.currentProfile1 && window.currentProfile2) {
             const fresh = module.renderTabCompatibility(window.currentProfile1, window.currentProfile2);
             if (window._tabContent)     window._tabContent.partneris       = fresh;

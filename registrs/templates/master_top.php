@@ -1127,7 +1127,10 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
             $subject = "🚨 ĀRKĀRTA: Aktivizēts 30 Minūšu Sods Uzņēmumu Lapā!";
             $msg = "EXTRĒMA TRAUKSME: Pēdējās 1 minūtes laikā reģistrēti {$req_count_1m} MI API pieprasījumi!\n\n";
             $headers = "From: info@example.com\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-            @mail($to, $subject, $msg, $headers);
+            // -f: aploksnes sūtītājs saraksts.lv domēnā, citādi DMARC fail (sk. iznemsana.php).
+            if (!@mail($to, $subject, $msg, $headers, '-finfo@example.com') && function_exists('applog_event')) {
+                applog_event('WARN', 'registrs', 'mi-trauksme', 'trauksmes vēstule: mail() atgrieza false');
+            }
             @file_put_contents($lock_file, $current_time);
         }
         sendError("Sistēma slēgta ārkārtējas anomālijas dēļ uz 30 minūtēm.");
@@ -1142,7 +1145,10 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
             $subject = "🚨 TRAUKSME: Uzņēmumu lapā aktivizēta Globālā AI Stop Poga!";
             $msg = "TRAUKSME: Pēdējo " . ($window_seconds/60) . " minūšu laikā reģistrēti " . $req_count . " MI API pieprasījumi.\n";
             $headers = "From: info@example.com\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-            @mail($to, $subject, $msg, $headers);
+            // -f: aploksnes sūtītājs saraksts.lv domēnā, citādi DMARC fail (sk. iznemsana.php).
+            if (!@mail($to, $subject, $msg, $headers, '-finfo@example.com') && function_exists('applog_event')) {
+                applog_event('WARN', 'registrs', 'mi-trauksme', 'trauksmes vēstule: mail() atgrieza false');
+            }
             file_put_contents($lock_file, $current_time);
         }
         sendError("Sistēmas pārslodze augsta pieprasījumu skaita dēļ.");
@@ -1207,6 +1213,11 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
              $chatHistory !== '' ? $chatHistory : '(saruna tikko sākas)'],
             $finalPrompt
         );
+    }
+    // Slēpta adrese (lib/sleptas_adreses.php): ievadē tās nav, bet MI ar tīmekļa meklēšanu to var atrast citur.
+    require_once $_SERVER['DOCUMENT_ROOT'] . '/registrs/lib/sleptas_adreses.php';
+    if (reg_adrese_slepta($jsonData['registration_number'] ?? null)) {
+        $finalPrompt .= REG_SLEPTAS_ADRESES_MI;
     }
     $companyName = $jsonData['company_name'] ?? 'Uzņēmums';
 
@@ -1273,6 +1284,8 @@ if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'ask_ai') {
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    // Slēpta adrese: ievadē tās nav, tāpēc bez tīmekļa meklēšanas MI to nevar uzzināt un nosaukt (audits 2026-12-31).
+    if (reg_adrese_slepta($jsonData['registration_number'] ?? null)) unset($apiPayload['tools']);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($apiPayload));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
     

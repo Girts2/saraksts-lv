@@ -41,6 +41,16 @@ foreach (admin_parbaudit_mirusas_buves() as $m) {
     echo "[$now] BŪVE NOMIRA: " . $m['error'] . "\n";
 }
 
+// E-pasts, ja nakts būve kritusi vai nav notikusi (lib/buves_trauksme.php). Kļūda te nedrīkst apturēt grafiku.
+if (!$dry) {
+    try {
+        require_once __DIR__ . '/../lib/buves_trauksme.php';
+        if (($bt = buves_trauksme()) !== null) echo "[$now] Būves vēstule nosūtīta: $bt\n";
+    } catch (Throwable $e) {
+        applog_event('ERROR', 'cron', 'buves_trauksme', $e->getMessage(), true);
+    }
+}
+
 $sched = admin_schedule_load();
 if (!$sched) {
     echo "[$now] Grafiks tukšs — nekas nav ieplānots.\n";
